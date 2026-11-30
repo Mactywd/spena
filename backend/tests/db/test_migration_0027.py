@@ -17,6 +17,7 @@ TEST_DATABASE_URL = os.environ.get(
 SERVER, _, TEST_DB = TEST_DATABASE_URL.rpartition("/")
 SCRATCH_DB = f"{TEST_DB}_migrazione_0027"
 
+
 def alembic(url: str, *args: str) -> None:
     subprocess.run(["alembic", *args], check=True, env={**os.environ, "DATABASE_URL": url})
 
