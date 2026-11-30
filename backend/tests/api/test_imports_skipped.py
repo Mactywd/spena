@@ -9,6 +9,7 @@ Le rotte di `/imports` sono dietro `require_session` (vedi
 import uuid
 
 import pytest_asyncio
+from sqlalchemy import select
 
 from app.db.models.ingredient import IngredientCategory
 from app.db.models.recipe_import import GIALLOZAFFERANO, ImportState, ImportTerm, TermDecision
@@ -103,7 +104,7 @@ async def test_lelenco_dice_per_ogni_scartata_il_perche(logged_client, scarico):
     assert per_indirizzo["https://esempio.invalid/vuota"] == {
         "id": str(scarico["vuota"].id), "url": "https://esempio.invalid/vuota", "title": None,
         "cause": "unreadable", "non_food_name": None, "requeueable": False,
-        "waiting_cooking_events": 0,
+        "waiting_cooking_events": 0, "blocking_terms": [], "blocking_total": 0,
     }
     torta = per_indirizzo["https://esempio.invalid/torta"]
     assert (torta["title"], torta["cause"], torta["non_food_name"], torta["requeueable"]) == (
@@ -195,3 +196,47 @@ async def test_una_pagina_che_non_ce(logged_client, scarico):
 async def test_senza_sessione_non_si_guarda_e_non_si_rimette_niente(client):
     assert (await client.get(ELENCO)).status_code == 401
     assert (await client.post(f"/api/v1/imports/pages/{uuid.uuid4()}/requeue")).status_code == 401
+
+
+async def test_la_scartata_non_alimentare_porta_il_suo_termine(logged_client, db_session, scarico):
+    panna = await db_session.scalar(
+        select(ImportTerm).where(ImportTerm.term_key == "k-panna")
+    )
+
+    corpo = (await logged_client.get(ELENCO)).json()
+
+    torta = next(v for v in corpo["pages"] if v["url"].endswith("/torta"))
+    assert torta["blocking_terms"] == [{"id": str(panna.id), "name": "Panna fresca"}]
+    assert torta["blocking_total"] == 1
+
+
+async def test_la_scartata_tutta_ignorata_porta_tre_termini_e_il_totale(
+    logged_client, db_session
+):
+    nomi = ["uno", "due", "tre", "quattro", "cinque"]
+    db_session.add_all([
+        ImportTerm(
+            source=GIALLOZAFFERANO, term_key=f"k-{n}", display_name=n.capitalize(),
+            occurrences=1, decision=TermDecision.IGNORED, decided_by="human",
+        )
+        for n in nomi
+    ])
+    await db_session.flush()
+    await store_page(
+        db_session, source=GIALLOZAFFERANO, url="https://esempio.invalid/cinque",
+        payload=pagina("Cinque", [(f"k-{n}", n) for n in nomi]),
+    )
+    await materialize_ready(db_session, GIALLOZAFFERANO)
+
+    corpo = (await logged_client.get(ELENCO)).json()
+
+    voce = corpo["pages"][0]
+    assert voce["cause"] == "all_ignored"
+    assert [t["name"] for t in voce["blocking_terms"]] == ["Uno", "Due", "Tre"]
+    assert voce["blocking_total"] == 5
+
+
+async def test_la_scartata_illeggibile_non_ha_termini(logged_client, scarico):
+    corpo = (await logged_client.get(ELENCO)).json()
+    vuota = next(v for v in corpo["pages"] if v["url"].endswith("/vuota"))
+    assert (vuota["blocking_terms"], vuota["blocking_total"]) == ([], 0)

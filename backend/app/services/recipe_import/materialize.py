@@ -9,6 +9,7 @@ sblocca.
 """
 
 import uuid
+from collections.abc import Mapping, Set
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -17,7 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.ingredient import Ingredient
 from app.db.models.recipe import CookingEvent, Recipe, RecipeSource
-from app.db.models.recipe_import import GIALLOZAFFERANO, ImportState, RecipeImport, TermDecision
+from app.db.models.recipe_import import (
+    GIALLOZAFFERANO,
+    ImportState,
+    ImportTerm,
+    RecipeImport,
+    TermDecision,
+)
 from app.domain.quantities import clean_dose, merge_notes
 from app.domain.rules import IngredientRole, cost_in_scale, default_role
 from app.repositories.imports import pending_pages, terms_by_key
@@ -79,6 +86,40 @@ def explain_skip(payload: dict, reason: str | None) -> SkipExplained:
         name = reason[len(NON_FOOD_PREFIX):].strip().removeprefix("«").removesuffix("»").strip()
         return SkipExplained(SkipCause.NON_FOOD, name or None, requeueable=True)
     return SkipExplained(SkipCause.OTHER, None, requeueable=True)
+
+
+def blocking_terms(
+    cause: SkipCause,
+    lines: list[dict],
+    terms: Mapping[str, ImportTerm],
+    non_food_ids: Set[uuid.UUID],
+) -> list[ImportTerm]:
+    """I termini che tengono scartata una pagina, nell'ordine delle sue righe.
+
+    Pura: i termini e gli id non alimentari li legge chi chiama, in due query per tutta la
+    risposta. Un termine in coda non entra mai: è tornato in coda dopo lo scarto, e
+    annullarlo non c'è. Una pagina illeggibile o di causa `other` non ne ha.
+    """
+    if cause == SkipCause.NON_FOOD:
+        def blocks(term: ImportTerm) -> bool:
+            return (
+                term.decision == TermDecision.MAPPED and term.ingredient_id in non_food_ids
+            )
+    elif cause == SkipCause.ALL_IGNORED:
+        def blocks(term: ImportTerm) -> bool:
+            return term.decision == TermDecision.IGNORED
+    else:
+        return []
+    found: list[ImportTerm] = []
+    seen: set[str] = set()
+    for line in lines:
+        key = line.get("key")
+        term = terms.get(key) if key is not None else None
+        if term is None or key in seen or not blocks(term):
+            continue
+        seen.add(key)
+        found.append(term)
+    return found
 
 
 # La chiave del `payload` dove `undo_decision` lascia gli id delle cotture della ricetta

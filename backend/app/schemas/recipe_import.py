@@ -107,6 +107,12 @@ class UndoOut(BaseModel):
 SkipCauseName = Literal["unreadable", "all_ignored", "non_food", "other"]
 
 
+class BlockingTermOut(BaseModel):
+    id: uuid.UUID
+    # il `display_name` del termine
+    name: str
+
+
 class SkippedPageOut(BaseModel):
     id: uuid.UUID
     url: str
@@ -118,6 +124,10 @@ class SkippedPageOut(BaseModel):
     requeueable: bool
     # le cotture registrate che aspettano nel `payload` la ricetta di questa pagina
     waiting_cooking_events: int
+    # i termini che la tengono scartata (al più tre) e quanti sono in tutto: annullare
+    # la decisione di uno solo basta a sbloccarla
+    blocking_terms: list[BlockingTermOut]
+    blocking_total: int
 
 
 class SkippedPagesOut(BaseModel):

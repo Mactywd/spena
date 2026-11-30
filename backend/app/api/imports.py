@@ -37,6 +37,7 @@ from app.repositories.imports import (
     waiting_titles,
 )
 from app.schemas.recipe_import import (
+    BlockingTermOut,
     DecideOut,
     DecideRequest,
     DecisionOut,
@@ -60,6 +61,7 @@ from app.services.recipe_import.manual import (
 )
 from app.services.recipe_import.materialize import (
     COOKING_EVENTS_KEY,
+    blocking_terms,
     explain_skip,
     materialize_ready,
 )
@@ -374,15 +376,50 @@ async def read_skipped_pages(
     scritto, che per una pagina illeggibile è una frase del lettore di HTML.
     """
     total, pages = await skipped_pages(session, GIALLOZAFFERANO, limit=limit, offset=offset)
+    # due query per tutta la risposta, mai una per pagina: i termini delle `key` di ogni
+    # riga, poi quali dei loro ingredienti sono non alimentari
+    keys = {
+        line["key"]
+        for page in pages
+        for line in page.payload.get("ingredients") or []
+        if line.get("key")
+    }
+    terms: dict[str, ImportTerm] = {}
+    non_food_ids: set[uuid.UUID] = set()
+    if keys:
+        rows = await session.execute(
+            select(ImportTerm).where(
+                ImportTerm.source == GIALLOZAFFERANO, ImportTerm.term_key.in_(keys)
+            )
+        )
+        terms = {term.term_key: term for term in rows.scalars()}
+        ingredient_ids = {t.ingredient_id for t in terms.values() if t.ingredient_id}
+        if ingredient_ids:
+            non_food_ids = set(
+                (
+                    await session.scalars(
+                        select(Ingredient.id).where(
+                            Ingredient.id.in_(ingredient_ids), Ingredient.kind == IngredientKind.NON_FOOD
+                        )
+                    )
+                ).all()
+            )
     out = []
     for page in pages:
         explained = explain_skip(page.payload, page.skipped_reason)
+        blocking = blocking_terms(
+            explained.cause, page.payload.get("ingredients") or [], terms, non_food_ids
+        )
         out.append(
             SkippedPageOut(
                 id=page.id, url=page.url, title=_page_title(page),
                 cause=explained.cause.value, non_food_name=explained.non_food_name,
                 requeueable=explained.requeueable,
                 waiting_cooking_events=len(page.payload.get(COOKING_EVENTS_KEY) or []),
+                blocking_terms=[
+                    BlockingTermOut(id=t.id, name=t.display_name) for t in blocking[:3]
+                ],
+                blocking_total=len(blocking),
             )
         )
     return SkippedPagesOut(total=total, pages=out)
