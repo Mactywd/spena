@@ -728,7 +728,7 @@ async def _build_card_inputs(
     elif ctx.meal_id is not None:
         meal = await get_meal(session, ctx.meal_id)
         if meal is None:
-            raise _Refused("Il pasto non esiste più.")
+            raise _Refused(MEAL_GONE_MESSAGE)
         meals = [meal]
     else:
         raise _Refused("Dì per quali pasti è la scheda: manca meals.")

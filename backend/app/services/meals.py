@@ -21,6 +21,10 @@ from app.services.change_cards import (
     propose_inverse_card,
 )
 
+# Il rifiuto di chi cerca un pasto che nel frattempo è stato cancellato: lo dicono
+# `link_recipe`, la scrittura della ricetta e la scheda di Claude, con le stesse parole.
+MEAL_GONE_MESSAGE = "Il pasto non esiste più."
+
 _ALLOWED = {"dish", "sides", "away", "day", "slot", "status"}
 
 
@@ -323,7 +327,7 @@ async def link_recipe(session: AsyncSession, meal: Meal, recipe: Recipe) -> None
     # letto prima: con `populate_existing` è lo stesso oggetto, aggiornato
     locked = await lock_meal(session, meal.id)
     if locked is None:
-        raise MealRefusal(MealRefusalCode.NO_RECIPE_HERE, "Il pasto non esiste più.")
+        raise MealRefusal(MealRefusalCode.NO_RECIPE_HERE, MEAL_GONE_MESSAGE)
     meal = locked
     check_can_take_recipe(meal)
     meal.recipe_id = recipe.id

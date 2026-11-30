@@ -395,6 +395,8 @@ async def test_lo_scarico_dice_le_unita_nuove_che_ha_depositato(db_session, monk
 
         # le due righe della pagina finta dicono «320 g» e «100 g»: una sola unità
         assert esito.new_units == 1
+        # lo «Speck» lo ha creato l'AI: nessuno gli dà una figura da sé
+        assert esito.new_ingredients == 1
         unita = (await db_session.execute(select(Unit))).scalars().all()
         assert [u.key for u in unita] == ["g"]
         assert unita[0].decided_by is None
@@ -520,3 +522,23 @@ async def test_tutto_e_limit_insieme_sono_un_errore(monkeypatch):
     with pytest.raises(SystemExit) as uscita:
         await import_gz.main()
     assert uscita.value.code == 2
+
+
+def test_le_righe_finali_nominano_i_due_comandi():
+    from app.cli.import_gz import ImportRun, closing_lines
+    from app.repositories.imports import ImportCounts
+
+    totali = ImportCounts(
+        fetched=0, pending_recipes=0, imported=0, skipped=0, pending_terms=0
+    )
+    run = ImportRun(taken=0, skipped=0, stopped_early=False, new_units=2, new_ingredients=3)
+    righe = closing_lines(run, totali)
+    assert (
+        "2 unità di misura nuove: decidile con python -m app.cli.decide_units" in righe
+    )
+    assert (
+        "3 ingredienti nuovi, senza figura: decidila con python -m app.cli.decide_emoji"
+        in righe
+    )
+    vuote = closing_lines(ImportRun(taken=0, skipped=0, stopped_early=False), totali)
+    assert not any("decide_units" in r or "decide_emoji" in r for r in vuote)
