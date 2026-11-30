@@ -7,6 +7,7 @@ elemento di dispensa, una voce di lista, un prodotto, un alias scritto a mano.
 """
 
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 import pytest_asyncio
@@ -15,6 +16,7 @@ from sqlalchemy import select
 from app.core.db import Base
 from app.db.models.change_card import CardKind, ChangeCard, ChangeCardRow, RowKind
 from app.db.models.ingredient import Ingredient, IngredientAlias, IngredientCategory
+from app.db.models.nutrition import IngredientNutrition, IngredientUnitGrams
 from app.db.models.pantry import PantryItem
 from app.db.models.product import Product
 from app.db.models.recipe import CookingEvent, RecipeIngredient, RecipeSource
@@ -27,9 +29,12 @@ from app.db.models.recipe_import import (
 )
 from app.db.models.shopping import ShoppingListItem, ShoppingReason, ShoppingStatus
 from app.domain.rules import PantryStatus
+from app.domain.ciqual import CiqualRow
+from app.repositories.ciqual import upsert_foods
 from app.repositories.imports import store_page
 from app.repositories.ingredients import add_alias, remember_alias
 from app.repositories.recipes import create_recipe
+from app.repositories.units import ensure_unit
 from app.services.recipe_import.materialize import materialize_ready
 from app.services.registry import (
     MergeCounts,
@@ -168,6 +173,7 @@ async def test_unire_porta_tutto_sul_vincitore_e_lo_conta(db_session, mondo):
         loser_name="pomodori", winner_name="pomodoro",
         recipes_rebuilt=2, recipe_lines_moved=1, pantry_items=1, shopping_items=1,
         shopping_items_dropped=0, products=1, aliases=2, cooking_events_relinked=0,
+        inherited_emoji=False, inherited_food=False, inherited_weights=0,
     )
     assert await db_session.get(Ingredient, perdente) is None
     assert "pomodoro" in await _righe(db_session, SUGO)
@@ -429,3 +435,185 @@ async def test_la_voce_che_resta_tiene_lo_stato_piu_avanti(db_session, mondo):
         )
     ).scalar_one()
     assert rimasta.checked_at is not None
+
+
+# --- l'eredità delle scelte (Mattia, 2026-11-23, decisioni 1 e 2) -----------------------
+
+
+async def _alimenti(db_session) -> None:
+    await upsert_foods(
+        db_session,
+        [
+            CiqualRow("90001", "Tomate, crue", "légumes", {"kcal": 18.0}),
+            CiqualRow("90002", "Tomate, concentré", "légumes", {"kcal": 77.0}),
+        ],
+    )
+
+
+def _scelta(ingrediente: Ingredient, codice: str | None, chi: str) -> IngredientNutrition:
+    return IngredientNutrition(ingredient_id=ingrediente.id, ciqual_code=codice, decided_by=chi)
+
+
+async def _scelta_di(db_session, ingrediente_id) -> tuple[str | None, str] | None:
+    riga = (
+        await db_session.execute(
+            select(IngredientNutrition.ciqual_code, IngredientNutrition.decided_by).where(
+                IngredientNutrition.ingredient_id == ingrediente_id
+            )
+        )
+    ).first()
+    return None if riga is None else tuple(riga)
+
+
+@pytest.mark.parametrize(
+    ("del_vincitore", "del_perdente", "atteso", "ereditata"),
+    [
+        (None, "🥫", "🥫", True),
+        ("", "🥫", "🥫", True),
+        ("🍅", "🥫", "🍅", False),
+        (None, None, None, False),
+        ("", "", "", False),
+        ("🍅", None, "🍅", False),
+        ("🍅", "", "🍅", False),
+    ],
+)
+async def test_la_fusione_eredita_la_figura_se_il_vincitore_non_ne_ha(
+    db_session, mondo, del_vincitore, del_perdente, atteso, ereditata
+):
+    mondo["pomodoro"].emoji = del_vincitore
+    mondo["pomodori"].emoji = del_perdente
+    await db_session.flush()
+    perdente, vincitore = mondo["pomodori"].id, mondo["pomodoro"].id
+
+    conti = await merge_ingredients(db_session, perdente, vincitore)
+
+    assert conti.inherited_emoji is ereditata
+    emoji = (
+        await db_session.execute(select(Ingredient.emoji).where(Ingredient.id == vincitore))
+    ).scalar_one()
+    assert emoji == atteso
+
+
+@pytest.mark.parametrize("chi_perde", ["ai", "human"])
+@pytest.mark.parametrize(
+    ("vincitore", "passa"),
+    [
+        (None, True),
+        (("nessuno", "ai"), True),
+        (("nessuno", "human"), False),
+        (("90001", "ai"), False),
+        (("90001", "human"), False),
+    ],
+)
+async def test_la_fusione_eredita_l_alimento(db_session, mondo, vincitore, passa, chi_perde):
+    await _alimenti(db_session)
+    if vincitore is not None:
+        codice, chi = vincitore
+        db_session.add(_scelta(mondo["pomodoro"], None if codice == "nessuno" else codice, chi))
+    db_session.add(_scelta(mondo["pomodori"], "90002", chi_perde))
+    await db_session.flush()
+    prima = await _scelta_di(db_session, mondo["pomodoro"].id)
+    perdente, vincitore_id = mondo["pomodori"].id, mondo["pomodoro"].id
+
+    conti = await merge_ingredients(db_session, perdente, vincitore_id)
+
+    assert conti.inherited_food is passa
+    dopo = await _scelta_di(db_session, vincitore_id)
+    assert dopo == (("90002", chi_perde) if passa else prima)
+
+
+async def test_un_alimento_nessuno_del_perdente_non_passa(db_session, mondo):
+    db_session.add(_scelta(mondo["pomodori"], None, "human"))
+    await db_session.flush()
+
+    conti = await merge_ingredients(db_session, mondo["pomodori"].id, mondo["pomodoro"].id)
+
+    assert conti.inherited_food is False
+    assert await _scelta_di(db_session, mondo["pomodoro"].id) is None
+
+
+async def _peso(db_session, ingrediente, unita, grammi, chi) -> None:
+    db_session.add(IngredientUnitGrams(
+        ingredient_id=ingrediente.id, unit_id=unita, grams=grammi, decided_by=chi
+    ))
+
+
+async def _pesi_di(db_session, ingrediente_id) -> dict:
+    righe = (
+        await db_session.execute(
+            select(
+                IngredientUnitGrams.unit_id, IngredientUnitGrams.grams, IngredientUnitGrams.decided_by
+            ).where(IngredientUnitGrams.ingredient_id == ingrediente_id)
+        )
+    ).all()
+    return {riga.unit_id: (riga.grams, riga.decided_by) for riga in righe}
+
+
+async def test_la_fusione_eredita_i_pesi_unita_per_unita(db_session, mondo):
+    spicchio = (await ensure_unit(db_session, "spicchio")).id
+    testa = (await ensure_unit(db_session, "testa")).id
+    # il pezzo (unità NULL) del vincitore è suo, «spicchio» è un «nessun peso» dell'AI
+    await _peso(db_session, mondo["pomodoro"], None, Decimal("50"), "human")
+    await _peso(db_session, mondo["pomodoro"], spicchio, None, "ai")
+    await _peso(db_session, mondo["pomodori"], None, Decimal("55"), "ai")
+    await _peso(db_session, mondo["pomodori"], spicchio, Decimal("12"), "ai")
+    await _peso(db_session, mondo["pomodori"], testa, Decimal("200"), "human")
+    await db_session.flush()
+
+    conti = await merge_ingredients(db_session, mondo["pomodori"].id, mondo["pomodoro"].id)
+
+    assert conti.inherited_weights == 2
+    assert await _pesi_di(db_session, mondo["pomodoro"].id) == {
+        None: (Decimal("50.00"), "human"),
+        spicchio: (Decimal("12.00"), "ai"),
+        testa: (Decimal("200.00"), "human"),
+    }
+
+
+async def test_l_eredita_resta_anche_se_l_annullamento_cancella_il_perdente(db_session, mondo):
+    """Il perdente nasce da un termine dell'import: annullarlo lo cancella, con le sue
+    righe in CASCADE. L'eredità è già nella fotografia."""
+    await _alimenti(db_session)
+    termine = (
+        await db_session.execute(select(ImportTerm).where(ImportTerm.term_key == "k-pomodori"))
+    ).scalar_one()
+    termine.created_ingredient = True
+    mondo["pomodori"].emoji = "🥫"
+    db_session.add(_scelta(mondo["pomodori"], "90002", "ai"))
+    await _peso(db_session, mondo["pomodori"], None, Decimal("55"), "ai")
+    await db_session.flush()
+    perdente, vincitore = mondo["pomodori"].id, mondo["pomodoro"].id
+
+    conti = await merge_ingredients(db_session, perdente, vincitore)
+
+    assert await db_session.get(Ingredient, perdente) is None
+    assert (conti.inherited_emoji, conti.inherited_food, conti.inherited_weights) == (True, True, 1)
+    emoji = (
+        await db_session.execute(select(Ingredient.emoji).where(Ingredient.id == vincitore))
+    ).scalar_one()
+    assert emoji == "🥫"
+    assert await _scelta_di(db_session, vincitore) == ("90002", "ai")
+    assert await _pesi_di(db_session, vincitore) == {None: (Decimal("55.00"), "ai")}
+
+
+async def test_l_anteprima_dice_cosa_eredita(db_session, mondo):
+    await _alimenti(db_session)
+    mondo["pomodori"].emoji = "🥫"
+    db_session.add(_scelta(mondo["pomodori"], "90002", "ai"))
+    await _peso(db_session, mondo["pomodori"], None, Decimal("55"), "ai")
+    await db_session.flush()
+    perdente, vincitore = mondo["pomodori"].id, mondo["pomodoro"].id
+
+    anteprima = await preview_merge(db_session, perdente, vincitore)
+
+    assert (anteprima.inherited_emoji, anteprima.inherited_food, anteprima.inherited_weights) == (
+        True, True, 1,
+    )
+    # dopo l'anteprima il vincitore non ha ereditato niente
+    assert (
+        await db_session.execute(select(Ingredient.emoji).where(Ingredient.id == vincitore))
+    ).scalar_one() in (None, "")
+    assert await _scelta_di(db_session, vincitore) is None
+    assert await _pesi_di(db_session, vincitore) == {}
+    vera = await merge_ingredients(db_session, perdente, vincitore)
+    assert vera == anteprima

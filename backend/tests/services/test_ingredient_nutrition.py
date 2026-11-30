@@ -139,8 +139,9 @@ async def test_l_ai_non_scrive_su_un_ingrediente_sparito_o_non_alimentare(db_ses
 
 
 async def test_la_fusione_perde_la_scelta_del_perdente_e_tiene_quella_del_vincitore(db_session):
-    """Deciso da Mattia il 2026-10-13 (spec §12): il perdente si cancella, e la sua scelta
-    con lui; il vincitore tiene la sua. Il giro dopo dell'AI non ha niente da rifare qui."""
+    """Il vincitore tiene la sua scelta quando ne ha una (Mattia, 2026-11-23, che per il
+    resto fa ereditare quella del perdente: `test_registry_merge.py`); quella del
+    perdente se ne va con lui. Il giro dopo dell'AI non ha niente da rifare qui."""
     voci = await _mondo(db_session)
     await apply_ai_choice(db_session, voci["pomodori"].id, "90002")
     await choose_food(db_session, voci["pomodoro"].id, "90001")

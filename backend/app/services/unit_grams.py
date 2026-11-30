@@ -340,6 +340,49 @@ async def apply_ai_grams(
     return result.rowcount == 1
 
 
+async def inherit_grams(
+    session: AsyncSession,
+    winner_id: uuid.UUID,
+    weights: Sequence[tuple[uuid.UUID | None, Decimal | None, str]],
+) -> int:
+    """I pesi del perdente di una fusione, unità per unità. Torna quanti ne ha scritti.
+
+    Ogni peso è `(unit_id, grams, decided_by)`, con l'`unit_id` com'è sulla riga del
+    perdente (un peso rimasto su un'unità non canonica lo rimette a posto
+    `realign_weights`). Passa dove il vincitore non ha la riga per quell'unità, o ha un
+    `grams` `NULL` deciso dall'AI; un peso del vincitore, a mano o dell'AI, resta (decisione
+    2 del piano, 2026-11-23). Un «nessun peso» del perdente (`grams` `NULL`) non passa: non
+    dice niente che il vincitore non possa richiedere. `decided_by` passa col peso. La
+    condizione sta nell'UPDATE stesso. Fa solo l'INSERT: chi chiama fa `flush`/`commit`.
+    """
+    written = 0
+    for unit_id, grams, decided_by in weights:
+        if grams is None or decided_by not in (NutritionDecider.AI, NutritionDecider.HUMAN):
+            continue
+        statement = pg_insert(IngredientUnitGrams).values(
+            id=uuid.uuid4(),
+            ingredient_id=winner_id,
+            unit_id=unit_id,
+            grams=grams,
+            decided_by=decided_by,
+            decided_at=func.now(),
+        )
+        result = await session.execute(
+            statement.on_conflict_do_update(
+                constraint="uq_ingredient_unit_grams",
+                set_={
+                    "grams": statement.excluded.grams,
+                    "decided_by": statement.excluded.decided_by,
+                    "decided_at": statement.excluded.decided_at,
+                },
+                where=(IngredientUnitGrams.grams.is_(None))
+                & (IngredientUnitGrams.decided_by == NutritionDecider.AI),
+            )
+        )
+        written += result.rowcount or 0
+    return written
+
+
 # Quaranta coppie per chiamata: una risposta è ~30 token a coppia, ~1.200 per lotto, ben
 # sotto il tetto. Le 800–1.500 coppie stimate per la produzione (spec §3) sono 20–40
 # chiamate, meno di 0,05 $. Un lotto a cui l'AI risponde in modo illeggibile si divide a

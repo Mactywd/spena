@@ -148,3 +148,41 @@ async def apply_ai_choice(
         .on_conflict_do_nothing(index_elements=[IngredientNutrition.ingredient_id])
     )
     return result.rowcount == 1
+
+
+async def inherit_choice(
+    session: AsyncSession, winner_id: uuid.UUID, code: str | None, decided_by: str
+) -> bool:
+    """La scelta del perdente di una fusione, dove il vincitore non ne ha una. `True` se
+    l'ha scritta.
+
+    Passa solo una scelta vera (`code` non nullo), e solo dove la riga del vincitore non
+    c'è, oppure è un «nessuno» deciso dall'AI: un «nessuno» deciso da una persona resta, e
+    un codice del vincitore resta sempre (Mattia, 2026-11-23). Chi ha deciso passa con la
+    scelta: una scelta dell'AI resta dell'AI, quindi da rivedere. La condizione sta
+    nell'UPDATE stesso, come in `apply_ai_choice`, e vale solo per un alimento.
+    """
+    if code is None or decided_by not in (NutritionDecider.AI, NutritionDecider.HUMAN):
+        return False
+    alive_food = select(
+        literal(winner_id),
+        literal(code, type_=String),
+        literal(decided_by, type_=String),
+        func.now(),
+    ).where(Ingredient.id == winner_id, Ingredient.kind == IngredientKind.FOOD)
+    statement = pg_insert(IngredientNutrition).from_select(
+        ["ingredient_id", "ciqual_code", "decided_by", "decided_at"], alive_food
+    )
+    result = await session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[IngredientNutrition.ingredient_id],
+            set_={
+                "ciqual_code": statement.excluded.ciqual_code,
+                "decided_by": statement.excluded.decided_by,
+                "decided_at": statement.excluded.decided_at,
+            },
+            where=(IngredientNutrition.ciqual_code.is_(None))
+            & (IngredientNutrition.decided_by == NutritionDecider.AI),
+        )
+    )
+    return result.rowcount == 1

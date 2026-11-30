@@ -63,7 +63,8 @@ class IngredientNutrition(Base):
     )
 
     # `CASCADE`: un ingrediente cancellato (una fusione, un annullamento dell'import) si
-    # porta via la sua scelta. La fusione la perde (spec §4.15, deciso da Mattia il
+    # porta via la sua scelta. La fusione la eredita il vincitore prima, se non ne ha una
+    # (`merge_ingredients` la fotografa; Mattia, 2026-11-23, rovescia §4.15 del
     # 2026-10-13).
     ingredient_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("ingredients.id", ondelete="CASCADE"), primary_key=True
