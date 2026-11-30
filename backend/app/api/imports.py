@@ -32,6 +32,7 @@ from app.repositories.imports import (
     get_page,
     get_term,
     pending_terms,
+    search_decided_terms,
     skipped_pages,
     waiting_titles,
 )
@@ -124,6 +125,21 @@ async def read_terms(
     return [
         await _pending_out(session, term, titles.get(term.term_key, [])) for term in terms
     ]
+
+
+@router.get("/terms/search", response_model=list[TermOut])
+async def search_terms(
+    q: str = Query(min_length=2, max_length=120),
+    limit: int = Query(default=50, ge=1, le=50),
+    session: AsyncSession = Depends(get_session),
+) -> list[TermOut]:
+    """Cerca fra tutte le decisioni, di chiunque, mai fra i termini in coda.
+
+    Scritta prima di `/terms/{term_id:uuid}`: «search» non è un uuid, ma tenere le
+    rotte fisse sopra quelle con parametro evita che un domani una le oscuri.
+    """
+    terms = await search_decided_terms(session, GIALLOZAFFERANO, q, limit=limit)
+    return [await _decided_out(session, term) for term in terms]
 
 
 @router.get("/terms/{term_id:uuid}", response_model=TermOut)

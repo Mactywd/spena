@@ -130,3 +130,94 @@ async def test_la_coda_da_decidere_non_ha_data_di_decisione(logged_client, db_se
 
     voci = (await logged_client.get("/api/v1/imports/terms")).json()
     assert voci[0]["decided_at"] is None
+
+
+# --- La ricerca fra tutte le decisioni (coda-decisioni, Task 1) ---
+
+SEARCH = "/api/v1/imports/terms/search"
+
+
+async def test_la_ricerca_trova_una_decisione_vecchia(logged_client, db_session):
+    """Le «Decisioni recenti» ne tengono 50: la ricerca arriva anche più indietro."""
+    for i in range(55):
+        db_session.add(
+            ImportTerm(
+                source=GIALLOZAFFERANO, term_key=f"k-{i}", display_name=f"Termine{i:02d}",
+                occurrences=1, decision=TermDecision.IGNORED, decided_by="ai",
+                decided_at=datetime(2026, 9, 1, 10, 0, tzinfo=UTC).replace(day=1 + i // 5, minute=i),
+            )
+        )
+    await db_session.flush()
+
+    recenti = (await logged_client.get("/api/v1/imports/terms?decided_by=ai&limit=50")).json()
+    assert "Termine00" not in [v["display_name"] for v in recenti]
+
+    response = await logged_client.get(SEARCH, params={"q": "Termine00"})
+    assert response.status_code == 200
+    assert [v["display_name"] for v in response.json()] == ["Termine00"]
+
+
+async def test_la_ricerca_trova_le_decisioni_automatiche_e_a_mano(logged_client, db_session):
+    for autore in ("ai", "auto", "human"):
+        db_session.add(
+            ImportTerm(
+                source=GIALLOZAFFERANO, term_key=f"k-{autore}", display_name=f"Pomod {autore}",
+                occurrences=1, decision=TermDecision.IGNORED, decided_by=autore,
+                decided_at=datetime(2026, 9, 20, 10, 0, tzinfo=UTC),
+            )
+        )
+    await db_session.flush()
+
+    voci = (await logged_client.get(SEARCH, params={"q": "pomod"})).json()
+    assert sorted(v["decided_by"] for v in voci) == ["ai", "auto", "human"]
+
+
+async def test_la_ricerca_trova_per_l_ingrediente(logged_client, db_session):
+    pomodoro = await create_ingredient(
+        db_session, name="pomodoro", display_name="Pomodoro",
+        category=IngredientCategory.VERDURA,
+    )
+    db_session.add(
+        ImportTerm(
+            source=GIALLOZAFFERANO, term_key="k-pelati", display_name="pelati in scatola",
+            occurrences=1, decision=TermDecision.MAPPED, ingredient_id=pomodoro.id,
+            decided_by="ai", decided_at=datetime(2026, 9, 20, 10, 0, tzinfo=UTC),
+        )
+    )
+    await db_session.flush()
+
+    voci = (await logged_client.get(SEARCH, params={"q": "pomodoro"})).json()
+    assert [v["display_name"] for v in voci] == ["pelati in scatola"]
+
+
+async def test_la_ricerca_non_da_i_termini_in_coda(logged_client, db_session):
+    db_session.add(
+        ImportTerm(
+            source=GIALLOZAFFERANO, term_key="k-pomodoro", display_name="pomodoro secco",
+            occurrences=1, decision=TermDecision.PENDING,
+        )
+    )
+    await db_session.flush()
+
+    response = await logged_client.get(SEARCH, params={"q": "pomodoro"})
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+async def test_la_ricerca_tratta_i_jolly_come_lettere(logged_client, db_session):
+    db_session.add(
+        ImportTerm(
+            source=GIALLOZAFFERANO, term_key="k-sale", display_name="sale",
+            occurrences=1, decision=TermDecision.IGNORED, decided_by="ai",
+            decided_at=datetime(2026, 9, 20, 10, 0, tzinfo=UTC),
+        )
+    )
+    await db_session.flush()
+
+    assert (await logged_client.get(SEARCH, params={"q": "%a"})).json() == []
+    assert (await logged_client.get(SEARCH, params={"q": "_a"})).json() == []
+
+
+async def test_la_ricerca_vuole_due_caratteri(logged_client):
+    response = await logged_client.get(SEARCH, params={"q": "a"})
+    assert response.status_code == 422
