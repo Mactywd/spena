@@ -66,8 +66,6 @@ class Ingredient(UUIDMixin, TimestampMixin, Base):
     # posto, mentre la partizione dei reparti ricopiata in ogni query si
     # scollerebbe al terzo reparto.
     kind: Mapped[str] = mapped_column(String(10))
-    # popolato in fase 3, quando arrivano le tabelle di composizione
-    composition_ref: Mapped[str | None] = mapped_column(String(60), nullable=True)
     # La figura delle sue righe in Dispensa (S12). Tre stati: `NULL` non ancora deciso
     # (l'AI lo chiederà), `""` deciso «nessuna», altrimenti una voce di
     # `INGREDIENT_EMOJI`. Chi la scrive passa da `canonical_emoji`
