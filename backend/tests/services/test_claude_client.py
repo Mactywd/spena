@@ -307,6 +307,42 @@ def test_prova_con_un_giro_riuscito(monkeypatch, capsys):
     assert "prova: ok" in capsys.readouterr().out
 
 
+def test_la_prova_chiude_il_flusso_prima_di_uscire(monkeypatch, caplog):
+    """La `query` dell'SDK è annidata (`process_query` → `_process_query_inner`): se `_prova`
+    esce dal flusso senza chiuderlo, a chiudere ci pensa `shutdown_asyncgens` di
+    `asyncio.run`, tutti i generatori insieme, e la chiusura dell'esterno cade su
+    «asynchronous generator is already running»."""
+    import asyncio
+    import logging
+
+    from app.cli import check_claude
+
+    chiusi: list[str] = []
+
+    async def interno():
+        try:
+            yield _assistant("ok")
+            yield _result(usage={})
+        finally:
+            await asyncio.sleep(0)  # il CLI che aspetta il suo processo
+            chiusi.append("interno")
+
+    async def fake(*, prompt, options):
+        inner = interno()
+        try:
+            async for message in inner:
+                yield message
+        finally:
+            await inner.aclose()
+            chiusi.append("query")
+
+    monkeypatch.setattr(client_module, "query", fake)
+    with caplog.at_level(logging.ERROR, logger="asyncio"):
+        assert check_claude.main(["--prova"]) == 0
+    assert chiusi == ["interno", "query"]
+    assert not [r for r in caplog.records if "asynchronous generator" in r.getMessage()]
+
+
 async def test_chi_smette_di_leggere_chiude_subito_la_query_dell_sdk(monkeypatch):
     """Il giro esce dal flusso al primo `TurnFinished` (o al tempo massimo) e chiude il
     nostro generatore: la `query()` dell'SDK, e con lei il processo del CLI, si chiude

@@ -12,6 +12,7 @@ minima a Claude, per Mattia dopo il deploy.
 
 import argparse
 import asyncio
+import contextlib
 import os
 import subprocess
 import sys
@@ -30,16 +31,21 @@ from app.services.claude.client import SdkClaudeClient, TurnFailed, TurnFinished
 async def _prova() -> int:
     """Un giro minimo con il client di produzione: «prova: ok» o «prova: <avviso>»."""
     client = SdkClaudeClient()
-    async for event in client.run(
-        system_prompt="Rispondi solo: ok", prompt="ok?", tools=[], effort="low", max_turns=1
-    ):
-        if isinstance(event, TurnFinished):
-            print("prova: ok")
-            return 0
-        if isinstance(event, TurnFailed):
-            f = event.failure
-            print(f"prova: {failure_notice(f.kind, f.resets_at, datetime.now(UTC))}")
-            return 1
+    # `aclosing`: uscire da un `async for` non chiude il generatore (PEP 533), e a chiuderlo
+    # ci penserebbe `shutdown_asyncgens` di `asyncio.run`, tutti i generatori insieme.
+    async with contextlib.aclosing(
+        client.run(
+            system_prompt="Rispondi solo: ok", prompt="ok?", tools=[], effort="low", max_turns=1
+        )
+    ) as events:
+        async for event in events:
+            if isinstance(event, TurnFinished):
+                print("prova: ok")
+                return 0
+            if isinstance(event, TurnFailed):
+                f = event.failure
+                print(f"prova: {failure_notice(f.kind, f.resets_at, datetime.now(UTC))}")
+                return 1
     print(f"prova: {failure_notice(FailureKind.INTERRUPTED, None, datetime.now(UTC))}")
     return 1
 
