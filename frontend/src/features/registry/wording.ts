@@ -46,6 +46,21 @@ function droppedText(counts: MergeCounts, done: boolean): string {
   return `${where} le ${n} voci di «${counts.loser_name}» ${done ? "sono state tolte" : "si tolgono"}.`;
 }
 
+/** Quel che il vincitore prende dal perdente dove non ha niente di suo: la figura,
+ * l'alimento CIQUAL, i pesi. `""` se non c'è niente da ereditare. */
+export function inheritedText(counts: MergeCounts, done: boolean): string {
+  const things: string[] = [];
+  if (counts.inherited_emoji) things.push("la figura");
+  if (counts.inherited_food) things.push("l'alimento CIQUAL");
+  if (counts.inherited_weights > 0) {
+    things.push(counts.inherited_weights === 1 ? "1 peso" : `${counts.inherited_weights} pesi`);
+  }
+  if (things.length === 0) return "";
+  const list =
+    things.length === 1 ? things[0] : `${things.slice(0, -1).join(", ")} e ${things[things.length - 1]}`;
+  return `«${counts.winner_name}» ${done ? "ha preso" : "prende"} da «${counts.loser_name}» ${list}.`;
+}
+
 /** L'anteprima della fusione (spec §6.3): «Si spostano 3 ricette, 1 elemento di
  * dispensa, 2 alias. «pomodori» diventa un alias di «pomodoro». Non si annulla.» Le
  * cotture si dicono quando ci sono, perché chi fonde lo vuole sapere (§5.2). */
@@ -63,6 +78,7 @@ export function mergePreviewText(counts: MergeCounts): string {
   return [
     moved,
     droppedText(counts, false),
+    inheritedText(counts, false),
     `«${counts.loser_name}» diventa un alias di «${counts.winner_name}».`,
     cooked,
     "Non si annulla.",
@@ -78,6 +94,7 @@ export function mergeDoneText(counts: MergeCounts): string {
     `Uniti: «${counts.loser_name}» ora è un alias di «${counts.winner_name}».`,
     parts.length === 0 ? "" : `Spostati qui: ${listed(parts)}.`,
     droppedText(counts, true),
+    inheritedText(counts, true),
   ]
     .filter((sentence) => sentence !== "")
     .join(" ");

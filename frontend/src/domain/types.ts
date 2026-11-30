@@ -416,6 +416,11 @@ export interface MergeCounts {
   products: number;
   aliases: number;
   cooking_events_relinked: number;
+  /** Quel che il vincitore prende dal perdente dove non ha niente di suo. */
+  inherited_emoji: boolean;
+  inherited_food: boolean;
+  /** Quanti pesi (righe di unità) passano al vincitore. */
+  inherited_weights: number;
 }
 
 export interface AliasMoved {
