@@ -16,6 +16,8 @@ const ILLEGGIBILE: SkippedPage = {
   non_food_name: null,
   requeueable: false,
   waiting_cooking_events: 0,
+  blocking_terms: [],
+  blocking_total: 0,
 };
 const TORTA: SkippedPage = {
   id: "p-torta",
@@ -25,6 +27,8 @@ const TORTA: SkippedPage = {
   non_food_name: "Panna",
   requeueable: true,
   waiting_cooking_events: 2,
+  blocking_terms: [],
+  blocking_total: 0,
 };
 const ACQUA: SkippedPage = {
   id: "p-acqua",
@@ -34,6 +38,8 @@ const ACQUA: SkippedPage = {
   non_food_name: null,
   requeueable: true,
   waiting_cooking_events: 0,
+  blocking_terms: [],
+  blocking_total: 0,
 };
 const ENTRATA: RequeueResult = {
   outcome: "imported",
@@ -96,6 +102,56 @@ afterEach(() => {
 });
 
 describe("SkippedPages", () => {
+  it("la scartata porta ai termini", async () => {
+    const conTermini: SkippedPage = {
+      ...TORTA,
+      blocking_terms: [
+        { id: "t-salv", name: "salvietta" },
+        { id: "t-sap", name: "sapone" },
+        { id: "t-spu", name: "spugna" },
+      ],
+      blocking_total: 5,
+    };
+    const due: SkippedPage = {
+      ...ACQUA,
+      blocking_terms: [
+        { id: "t-salv", name: "salvietta" },
+        { id: "t-sap", name: "sapone" },
+      ],
+      blocking_total: 2,
+    };
+    stubFetch((path) =>
+      path.includes("/imports/pages/skipped")
+        ? [{ total: 2, pages: [conTermini, due] }, 200]
+        : [{}, 404]
+    );
+    renderSkipped(2);
+    await userEvent.click(screen.getByRole("button", { name: "Scartate (2)" }));
+    const [torta, acqua] = await screen.findAllByRole("listitem");
+    const link = within(torta).getByRole("link", { name: "Annulla «salvietta»" });
+    expect(link).toHaveAttribute("href", "/ricette/importa?termine=t-salv");
+    expect(within(torta).getByRole("link", { name: "Annulla «sapone»" })).toHaveAttribute(
+      "href",
+      "/ricette/importa?termine=t-sap"
+    );
+    expect(within(torta).getAllByRole("link", { name: /^Annulla «/ })).toHaveLength(3);
+    expect(within(torta).getByText("e altri 2")).toBeInTheDocument();
+    expect(within(acqua).getAllByRole("link", { name: /^Annulla «/ })).toHaveLength(2);
+    expect(within(acqua).queryByText(/^e altri|^e un altro/)).toBeNull();
+  });
+
+  it("senza termini la riga è quella di oggi", async () => {
+    stubElenco();
+    renderSkipped();
+    await apri();
+    const righe = await screen.findAllByRole("listitem");
+    expect(righe).toHaveLength(3);
+    expect(screen.queryByRole("link", { name: /^Annulla «/ })).toBeNull();
+    expect(
+      within(righe[1]).getByText(/^Fra gli ingredienti c'è «Panna», che non è un alimento\./)
+    ).toBeInTheDocument();
+  });
+
   it("è chiusa di partenza, col numero, e non chiede l'elenco finché non si apre", () => {
     const spy = stubElenco();
     renderSkipped();

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RequeueResult, SkipCause } from "../../domain/types";
 import {
   cookingWaitingText,
+  othersText,
   requeueResultMessage,
   skipReasonText,
   skippedTitle,
@@ -117,5 +118,12 @@ describe("requeueResultMessage", () => {
     expect(requeueResultMessage({ ...BASE, title: null })).toBe(
       "«https://esempio.invalid/torta.html» è entrata nel ricettario."
     );
+  });
+});
+
+describe("othersText", () => {
+  it("uno solo è «un altro», di più «altri n»", () => {
+    expect(othersText(1)).toBe("e un altro");
+    expect(othersText(4)).toBe("e altri 4");
   });
 });

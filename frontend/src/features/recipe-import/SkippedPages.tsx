@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
@@ -11,6 +11,7 @@ import type { SkippedPage } from "../../domain/types";
 import { fetchSkippedPages, requeuePage, SKIPPED_PAGES_KEY } from "./api";
 import {
   cookingWaitingText,
+  othersText,
   requeueResultMessage,
   skipReasonText,
   skippedTitle,
@@ -46,6 +47,24 @@ function SkippedPageRow({
         {page.waiting_cooking_events > 0 && (
           <p className="pt-0.5 text-xs text-ink-soft">
             {cookingWaitingText(page.waiting_cooking_events)}
+          </p>
+        )}
+        {page.blocking_terms.length > 0 && (
+          <p className="flex flex-wrap items-center gap-x-1 pt-1">
+            {page.blocking_terms.map((term) => (
+              <Link
+                key={term.id}
+                to={`/ricette/importa?termine=${encodeURIComponent(term.id)}`}
+                className={`${buttonClasses("ghost")} whitespace-nowrap`}
+              >
+                {`Annulla «${term.name}»`}
+              </Link>
+            ))}
+            {page.blocking_total > page.blocking_terms.length && (
+              <span className="text-xs text-ink-soft">
+                {othersText(page.blocking_total - page.blocking_terms.length)}
+              </span>
+            )}
           </p>
         )}
       </div>

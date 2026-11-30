@@ -341,6 +341,11 @@ export interface SkippedPage {
   requeueable: boolean;
   /** Le cotture registrate che aspettano la ricetta di questa pagina. */
   waiting_cooking_events: number;
+  /** I termini che la bloccano, al più tre nell'ordine delle righe; vuoto per una pagina
+   * illeggibile e per la causa `other`. Li sceglie il server. */
+  blocking_terms: { id: string; name: string }[];
+  /** Quanti sono in tutto, anche oltre i tre mostrati. */
+  blocking_total: number;
 }
 
 export interface SkippedPages {

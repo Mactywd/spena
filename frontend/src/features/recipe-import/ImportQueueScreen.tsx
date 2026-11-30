@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api/client";
@@ -235,6 +235,23 @@ export function ImportQueueScreen() {
       defaultQueryRetryPredicate(count, error),
   });
   const focused = focus.data ?? null;
+  // il titolo della scheda a fuoco prende il fuoco una volta per ogni `?termine`
+  // nuovo, non a ogni rilettura della stessa scheda
+  const focusTitleRef = useRef<HTMLHeadingElement>(null);
+  const focusedDone = useRef<string | null>(null);
+  const focusedReady = focused !== null && focused.id === focusId;
+  useEffect(() => {
+    if (focusId === null) {
+      focusedDone.current = null;
+      return;
+    }
+    if (!focusedReady || focusedDone.current === focusId) return;
+    focusedDone.current = focusId;
+    const title = focusTitleRef.current;
+    if (!title) return;
+    title.focus();
+    title.scrollIntoView?.({ block: "start" });
+  }, [focusId, focusedReady]);
   // una volta in cima, non anche più sotto: due schede dello stesso termine
   const terms = queue.filter((term) => term.id !== focused?.id);
 
@@ -386,7 +403,12 @@ export function ImportQueueScreen() {
 
       {focused && (
         <section aria-labelledby="termine-a-fuoco" className="pt-4">
-          <h2 id="termine-a-fuoco" className="text-sm font-medium text-ink-soft">
+          <h2
+            id="termine-a-fuoco"
+            ref={focusTitleRef}
+            tabIndex={-1}
+            className="text-sm font-medium text-ink-soft outline-none"
+          >
             Il termine che cercavi
           </h2>
           <ul className="pt-2">

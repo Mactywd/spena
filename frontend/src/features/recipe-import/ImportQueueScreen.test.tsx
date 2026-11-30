@@ -83,6 +83,8 @@ type CodaOptions = {
   client?: QueryClient;
   /** la risposta di `GET /imports/terms/search` */
   search?: [unknown, number];
+  /** la risposta di `GET /imports/pages/skipped` */
+  skipped?: [unknown, number];
 };
 
 /** Monta la schermata su un unico finto `fetch` che copre tutte le rotte che usa
@@ -119,6 +121,7 @@ function renderQueue(options: CodaOptions = {}) {
     if (path.includes("/decision") && method === "POST") {
       return options.decideResult ?? [{ unlocked: 12, remaining_terms: 1 }, 200];
     }
+    if (path.includes("/imports/pages/skipped")) return options.skipped ?? [{ total: 0, pages: [] }, 200];
     if (path.includes("/imports/terms/search")) return options.search ?? [[], 200];
     if (/\/imports\/terms\/[^/?]+$/.test(path) && method === "GET") {
       return options.focused ?? [{ detail: "termine inesistente" }, 404];
@@ -1238,5 +1241,41 @@ describe("Cerca fra le decisioni", () => {
     await new Promise((r) => setTimeout(r, 400));
     expect(chiamateDiRicerca(spy)).toHaveLength(0);
     expect(screen.getByRole("heading", { name: "Decisioni recenti" })).toBeInTheDocument();
+  });
+});
+
+describe("dalla scartata al termine", () => {
+  it("dal link della scartata al termine", async () => {
+    const SAPONE: ImportTerm = {
+      id: "t-sap", display_name: "sapone", occurrences: 2, suggestion: null,
+      waiting_titles: [], decided_by: "auto", decided_action: "map", decided_name: "detersivo",
+      decided_at: "2026-01-02T10:00:00Z",
+    };
+    const spy = renderQueue({
+      status: { ...STATO_NORMALE, skipped: 1 },
+      focused: [SAPONE, 200],
+      skipped: [
+        {
+          total: 1,
+          pages: [
+            {
+              id: "p1", url: "https://esempio.invalid/p1.html", title: "Pasta al sapone",
+              cause: "non_food", non_food_name: "sapone", requeueable: true,
+              waiting_cooking_events: 0,
+              blocking_terms: [{ id: "t-sap", name: "sapone" }], blocking_total: 1,
+            },
+          ],
+        },
+        200,
+      ],
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Scartate (1)" }));
+    await userEvent.click(await screen.findByRole("link", { name: "Annulla «sapone»" }));
+
+    const titolo = await screen.findByRole("heading", { name: "Il termine che cercavi" });
+    expect(
+      spy.mock.calls.some(([url]) => String(url).endsWith("/imports/terms/t-sap"))
+    ).toBe(true);
+    await waitFor(() => expect(titolo).toHaveFocus());
   });
 });
