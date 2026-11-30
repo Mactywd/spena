@@ -308,10 +308,10 @@ def test_prova_con_un_giro_riuscito(monkeypatch, capsys):
 
 
 def test_la_prova_chiude_il_flusso_prima_di_uscire(monkeypatch, caplog):
-    """La `query` dell'SDK è annidata (`process_query` → `_process_query_inner`): se `_prova`
-    esce dal flusso senza chiuderlo, a chiudere ci pensa `shutdown_asyncgens` di
-    `asyncio.run`, tutti i generatori insieme, e la chiusura dell'esterno cade su
-    «asynchronous generator is already running»."""
+    """La `query` dell'SDK ha tre livelli (`query` → `process_query` → `_process_query_inner`)
+    e solo l'ultimo ha un `finally` con più attese (la chiusura del CLI). `aclosing` chiude
+    il primo, non gli altri: se `_prova` ritorna subito, `asyncio.run` chiude i generatori
+    rimasti tutti insieme e la pulizia del CLI resta a metà (e `asyncio` logga l'errore)."""
     import asyncio
     import logging
 
@@ -324,22 +324,27 @@ def test_la_prova_chiude_il_flusso_prima_di_uscire(monkeypatch, caplog):
             yield _assistant("ok")
             yield _result(usage={})
         finally:
-            await asyncio.sleep(0)  # il CLI che aspetta il suo processo
+            for _ in range(3):  # `query.close()`: il CLI che aspetta il suo processo
+                await asyncio.sleep(0)
             chiusi.append("interno")
 
-    async def fake(*, prompt, options):
+    async def process_query():
         inner = interno()
         try:
             async for message in inner:
                 yield message
         finally:
             await inner.aclose()
-            chiusi.append("query")
+            chiusi.append("process")
+
+    async def fake(*, prompt, options):
+        async for message in process_query():  # niente `finally`, come `query()` dell'SDK
+            yield message
 
     monkeypatch.setattr(client_module, "query", fake)
     with caplog.at_level(logging.ERROR, logger="asyncio"):
         assert check_claude.main(["--prova"]) == 0
-    assert chiusi == ["interno", "query"]
+    assert chiusi == ["interno", "process"]
     assert not [r for r in caplog.records if "asynchronous generator" in r.getMessage()]
 
 

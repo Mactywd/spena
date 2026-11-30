@@ -6,8 +6,9 @@
 Senza argomenti non usa la rete: stampa la versione dell'SDK, lancia il binario di
 Claude Code con `--version` (con un HOME temporaneo) e dice se la chiave API c'è, mai il suo
 valore. Avvisa se nell'ambiente c'è `CLAUDE_CODE_OAUTH_TOKEN`, che la chat spegne (mai il
-valore), e `ANTHROPIC_BASE_URL`, che il CLI eredita (mai l'indirizzo). Esce con 1 se il binario manca o non parte. Con `--prova` fa una sola chiamata
-minima a Claude, per Mattia dopo il deploy.
+valore), e `ANTHROPIC_BASE_URL`, che il CLI eredita (mai l'indirizzo). Esce con 1 se il
+binario manca o non parte. Con `--prova` fa una sola chiamata minima a Claude, per Mattia
+dopo il deploy.
 """
 
 import argparse
@@ -30,6 +31,19 @@ from app.services.claude.client import SdkClaudeClient, TurnFailed, TurnFinished
 
 async def _prova() -> int:
     """Un giro minimo con il client di produzione: «prova: ok» o «prova: <avviso>»."""
+    try:
+        return await _giro()
+    finally:
+        # La `query()` dell'SDK ha tre generatori e `aclosing` ne chiude uno: gli altri li
+        # chiude il finalizzatore con un task. Lo aspettiamo (al massimo 5 s), così la
+        # chiusura del CLI finisce prima che `asyncio.run` esca.
+        await asyncio.sleep(0)
+        altri = asyncio.all_tasks() - {asyncio.current_task()}
+        if altri:
+            await asyncio.wait(altri, timeout=5)
+
+
+async def _giro() -> int:
     client = SdkClaudeClient()
     # `aclosing`: uscire da un `async for` non chiude il generatore (PEP 533), e a chiuderlo
     # ci penserebbe `shutdown_asyncgens` di `asyncio.run`, tutti i generatori insieme.
