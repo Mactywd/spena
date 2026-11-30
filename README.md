@@ -431,9 +431,13 @@ dispensa vera.
 E2E="docker compose -p spena-e2e -f docker-compose.yml -f docker-compose.e2e.yml"
 $E2E up -d --build --wait
 $E2E exec -T backend python -m app.cli.seed --con-ricette
+$E2E exec -T backend python tests/ciqual_fixture.py /tmp/ciqual-e2e.xlsx
+$E2E exec -T backend python -m app.cli.load_ciqual /tmp/ciqual-e2e.xlsx
 (cd frontend && E2E_BASE_URL=http://localhost:5174 npm run e2e)
 $E2E down -v
 ```
+
+Senza la tabella di prova sei prove di S4 rispondono 409.
 
 Il `-p spena-e2e` e il `-f docker-compose.e2e.yml` vanno ripetuti in ogni comando:
 `down -v` sul progetto di default cancellerebbe il volume della dispensa vera.
