@@ -6,7 +6,7 @@
 Senza argomenti non usa la rete: stampa la versione dell'SDK, lancia il binario di
 Claude Code con `--version` (con un HOME temporaneo) e dice se la chiave API c'è, mai il suo
 valore. Avvisa se nell'ambiente c'è `CLAUDE_CODE_OAUTH_TOKEN`, che la chat spegne (mai il
-valore). Esce con 1 se il binario manca o non parte. Con `--prova` fa una sola chiamata
+valore), e `ANTHROPIC_BASE_URL`, che il CLI eredita (mai l'indirizzo). Esce con 1 se il binario manca o non parte. Con `--prova` fa una sola chiamata
 minima a Claude, per Mattia dopo il deploy.
 """
 
@@ -81,6 +81,12 @@ def main(argv: list[str]) -> int:
         print(
             "attenzione: CLAUDE_CODE_OAUTH_TOKEN è nell'ambiente; la chat lo ignora e usa la "
             "chiave API."
+        )
+    if os.environ.get("ANTHROPIC_BASE_URL"):
+        # mai il valore: un indirizzo può portare dentro un utente e una password
+        print(
+            "attenzione: ANTHROPIC_BASE_URL è nell'ambiente; il CLI di Claude Code la eredita e "
+            "manderebbe la chiave API a quell'indirizzo."
         )
 
     if args.prova:

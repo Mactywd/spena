@@ -75,3 +75,24 @@ def test_check_claude_senza_token_non_avvisa(monkeypatch, capsys):
     get_settings.cache_clear()
     check_claude.main([])
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in capsys.readouterr().out
+
+
+def test_check_claude_avvisa_dell_indirizzo_senza_stamparlo(monkeypatch, capsys):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", CHIAVE_FINTA)
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://utente:segreto@proxy.esempio.invalid")
+    get_settings.cache_clear()
+    assert check_claude.main([]) == 0
+    fuori = capsys.readouterr()
+    assert (
+        "attenzione: ANTHROPIC_BASE_URL è nell'ambiente; il CLI di Claude Code la eredita e "
+        "manderebbe la chiave API a quell'indirizzo." in fuori.out
+    )
+    assert "proxy.esempio.invalid" not in fuori.out + fuori.err
+    assert "segreto" not in fuori.out + fuori.err
+
+
+def test_check_claude_senza_indirizzo_non_avvisa(monkeypatch, capsys):
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    get_settings.cache_clear()
+    check_claude.main([])
+    assert "ANTHROPIC_BASE_URL" not in capsys.readouterr().out
