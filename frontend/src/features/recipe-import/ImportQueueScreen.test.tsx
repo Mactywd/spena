@@ -81,6 +81,8 @@ type CodaOptions = {
   focused?: [unknown, number];
   /** il client della schermata; senza, quello col predicato di retry vero */
   client?: QueryClient;
+  /** la risposta di `GET /imports/terms/search` */
+  search?: [unknown, number];
 };
 
 /** Monta la schermata su un unico finto `fetch` che copre tutte le rotte che usa
@@ -117,6 +119,7 @@ function renderQueue(options: CodaOptions = {}) {
     if (path.includes("/decision") && method === "POST") {
       return options.decideResult ?? [{ unlocked: 12, remaining_terms: 1 }, 200];
     }
+    if (path.includes("/imports/terms/search")) return options.search ?? [[], 200];
     if (/\/imports\/terms\/[^/?]+$/.test(path) && method === "GET") {
       return options.focused ?? [{ detail: "termine inesistente" }, 404];
     }
@@ -1127,5 +1130,113 @@ describe("le pagine scartate", () => {
     // lo stato è arrivato: la riga che lo racconta c'è
     await screen.findByText(/19 ricette scaricate aspettano/);
     expect(screen.queryByRole("button", { name: /^Scartate/ })).toBeNull();
+  });
+});
+
+describe("Cerca fra le decisioni", () => {
+  function deciso(overrides: Partial<ImportTerm>): ImportTerm {
+    return {
+      id: "t0", display_name: "?", occurrences: 1, suggestion: null,
+      waiting_titles: [], decided_by: "ai", decided_action: "map",
+      decided_name: "pasta", decided_at: "2026-09-20T10:00:00Z",
+      ...overrides,
+    };
+  }
+  const cercate = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      deciso({ id: `s${i}`, display_name: `pomodoro-${i}`, decided_at: "2026-09-22T10:00:00Z" })
+    );
+  const chiamateDiRicerca = (spy: ReturnType<typeof renderQueue>) =>
+    spy.mock.calls.filter(([url]) => String(url).includes("/imports/terms/search"));
+
+  it("cerca fra le decisioni, e l'elenco trovato prende il posto delle recenti", async () => {
+    const spy = renderQueue({
+      pending: [],
+      decided: [deciso({ id: "a1", display_name: "Rigatoni" })],
+      search: [[deciso({ id: "s1", display_name: "Pomodori pelati", decided_by: "auto" })], 200],
+    });
+    await screen.findByRole("heading", { name: "Decisioni recenti" });
+
+    await userEvent.type(screen.getByLabelText("Cerca fra le decisioni"), "pomod");
+
+    const titolo = await screen.findByRole("heading", { name: "Decisioni trovate" });
+    expect(
+      chiamateDiRicerca(spy).some(([url]) => String(url).includes("/imports/terms/search?q=pomod"))
+    ).toBe(true);
+    expect(screen.queryByRole("heading", { name: "Decisioni recenti" })).not.toBeInTheDocument();
+    await userEvent.click(
+      within(titolo.closest("section")!).getByRole("button", {
+        name: /annulla la decisione su «Pomodori pelati»/i,
+      })
+    );
+    await waitFor(() =>
+      expect(
+        spy.mock.calls.some(
+          ([url, init]) =>
+            String(url).includes("/imports/terms/s1/undo") &&
+            (init as RequestInit | undefined)?.method === "POST"
+        )
+      ).toBe(true)
+    );
+  });
+
+  it("nessuna decisione trovata", async () => {
+    renderQueue({ pending: [], search: [[], 200] });
+    await userEvent.type(await screen.findByLabelText("Cerca fra le decisioni"), "zzz");
+    expect(await screen.findByText("Nessuna decisione con queste lettere.")).toBeInTheDocument();
+  });
+
+  it("il tetto si dice", async () => {
+    renderQueue({ pending: [], search: [cercate(50), 200] });
+    await userEvent.type(await screen.findByLabelText("Cerca fra le decisioni"), "pomod");
+    expect(
+      await screen.findByText("Ne mostro 50: scrivi di più per restringere.")
+    ).toBeInTheDocument();
+  });
+
+  it("sotto il tetto la frase non c'è", async () => {
+    renderQueue({ pending: [], search: [cercate(3), 200] });
+    await userEvent.type(await screen.findByLabelText("Cerca fra le decisioni"), "pomod");
+    await screen.findByText("pomodoro-2");
+    expect(screen.queryByText(/Ne mostro/)).not.toBeInTheDocument();
+  });
+
+  it("la ricerca che non risponde lascia le recenti", async () => {
+    renderQueue({
+      pending: [],
+      decided: [deciso({ id: "a1", display_name: "Rigatoni" })],
+      search: [{ detail: "guasto" }, 500],
+    });
+    await screen.findByText("Rigatoni");
+    await userEvent.type(screen.getByLabelText("Cerca fra le decisioni"), "pomod");
+    expect(
+      await screen.findByText("La ricerca fra le decisioni non risponde. Riprova tra poco.")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Decisioni recenti" })).toBeInTheDocument();
+    expect(screen.getByText("Rigatoni")).toBeInTheDocument();
+  });
+
+  it("svuotato il campo tornano le recenti", async () => {
+    renderQueue({
+      pending: [],
+      decided: [deciso({ id: "a1", display_name: "Rigatoni" })],
+      search: [cercate(1), 200],
+    });
+    await screen.findByText("Rigatoni");
+    const campo = screen.getByLabelText("Cerca fra le decisioni");
+    await userEvent.type(campo, "pomod");
+    await screen.findByRole("heading", { name: "Decisioni trovate" });
+    await userEvent.clear(campo);
+    expect(await screen.findByRole("heading", { name: "Decisioni recenti" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Decisioni trovate" })).not.toBeInTheDocument();
+  });
+
+  it("una lettera sola non cerca", async () => {
+    const spy = renderQueue({ pending: [], decided: [deciso({ id: "a1", display_name: "Rigatoni" })] });
+    await screen.findByText("Rigatoni");
+    await userEvent.type(screen.getByLabelText("Cerca fra le decisioni"), "p");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(chiamateDiRicerca(spy)).toHaveLength(0);
+    expect(screen.getByRole("heading", { name: "Decisioni recenti" })).toBeInTheDocument();
   });
 });

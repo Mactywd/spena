@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { aiNoticeOf } from "../../api/aiNotice";
+import { useDebounced } from "../../hooks/useDebounced";
 import { defaultQueryRetryPredicate } from "../../lib/queryRetry";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
@@ -15,6 +16,7 @@ import {
   fetchImportStatus,
   fetchImportTerm,
   fetchImportTerms,
+  searchDecidedTerms,
   undoTerm,
 } from "./api";
 import { DecidedTermRow } from "./DecidedTermRow";
@@ -161,6 +163,9 @@ function undoResultMessage({
  * chiede per ciascun autore. */
 const RECENT_DECISIONS_LIMIT = 50;
 
+/** L'attesa prima che il testo cercato parta (la stessa dell'anagrafica sarebbe 180). */
+const SEARCH_DEBOUNCE_MS = 250;
+
 /** Le decisioni dell'AI e quelle a mano in un elenco solo, dalla più recente.
  *
  * Ciascun elenco arriva già ordinato e tagliato a 50 dal backend; fusi, se ne
@@ -254,6 +259,22 @@ export function ImportQueueScreen() {
   const decided = recentDecisions(decidedByAi, decidedByHand).filter(
     (term) => term.id !== focused?.id
   );
+
+  // La ricerca fra tutte le decisioni, automatiche comprese. Quali combaciano lo dice il
+  // server; qui si manda il testo pulito e da 2 lettere. Sotto `import-terms`, così ogni
+  // decisione e ogni annullamento la rileggono.
+  const [searchText, setSearchText] = useState("");
+  const debounced = useDebounced(searchText, SEARCH_DEBOUNCE_MS).trim();
+  const searching = debounced.length >= 2;
+  const found = useQuery({
+    queryKey: ["import-terms", "search", debounced],
+    queryFn: () => searchDecidedTerms(debounced),
+    enabled: searching,
+  });
+  // l'elenco trovato prende il posto delle recenti solo se è arrivato: se la ricerca non
+  // risponde restano le recenti, mai un vuoto
+  const showFound = searching && found.data !== undefined;
+  const foundTerms = (found.data ?? []).filter((term) => term.id !== focused?.id);
 
   const askAi = useMutation({
     mutationFn: () => decideWithAi(),
@@ -457,7 +478,50 @@ export function ImportQueueScreen() {
         </ul>
       )}
 
-      {decided.length > 0 && (
+      <label className="mt-6 block text-sm font-medium text-ink-soft">
+        Cerca fra le decisioni
+        <input
+          value={searchText}
+          onChange={(event) => setSearchText(event.target.value)}
+          placeholder="Il termine o l'ingrediente"
+          className="mt-1.5"
+        />
+      </label>
+
+      {searching && found.isError && (
+        <Alert className="pt-2">
+          La ricerca fra le decisioni non risponde. Riprova tra poco.
+        </Alert>
+      )}
+
+      {showFound && (
+        <section className="pt-4">
+          <h2 className="text-sm font-medium text-ink-soft">Decisioni trovate</h2>
+          {foundTerms.length === 0 ? (
+            <p className="pt-2 text-sm text-ink-soft">Nessuna decisione con queste lettere.</p>
+          ) : (
+            <>
+              {(found.data ?? []).length >= RECENT_DECISIONS_LIMIT && (
+                <p className="pt-1 text-xs text-ink-faint">
+                  Ne mostro {RECENT_DECISIONS_LIMIT}: scrivi di più per restringere.
+                </p>
+              )}
+              <ul className="pt-2">
+                {foundTerms.map((term) => (
+                  <DecidedTermRow
+                    key={term.id}
+                    term={term}
+                    pending={undo.isPending}
+                    onUndo={() => undo.mutate(term.id)}
+                  />
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+
+      {!showFound && decided.length > 0 && (
         <section className="pt-6">
           <h2 className="text-sm font-medium text-ink-soft">Decisioni recenti</h2>
           <p className="pt-1 text-xs text-ink-faint">
