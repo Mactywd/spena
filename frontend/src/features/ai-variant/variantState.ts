@@ -17,6 +17,8 @@ export interface VariantState {
   draft: RecipeDraft;
   originTitle: string;
   originCategory: string | null;
+  /** La foto dell'originale, se ne ha una: il modulo la mostra con «Togli la foto». */
+  originImageUrl: string | null;
 }
 
 /** La proposta portata dalla cronologia, o `null` se la voce non ne porta una — un
@@ -38,5 +40,6 @@ export function readVariantState(state: unknown): VariantState | null {
     draft,
     originTitle: candidate.originTitle,
     originCategory: typeof candidate.originCategory === "string" ? candidate.originCategory : null,
+    originImageUrl: typeof candidate.originImageUrl === "string" ? candidate.originImageUrl : null,
   };
 }

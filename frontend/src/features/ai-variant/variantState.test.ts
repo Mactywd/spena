@@ -11,6 +11,7 @@ describe("readVariantState", () => {
   it("legge la proposta portata dalla cronologia", () => {
     const state = {
       prompt: "con dolcificante", draft: DRAFT, originTitle: "Torta di mele", originCategory: "Dolci",
+      originImageUrl: "/api/v1/images/t.jpg",
     };
     expect(readVariantState(state)).toEqual(state);
   });
@@ -28,6 +29,12 @@ describe("readVariantState", () => {
 
   it("una categoria assente vale «nessuna»", () => {
     expect(readVariantState({ prompt: "x", draft: DRAFT, originTitle: "y" })?.originCategory).toBeNull();
+  });
+});
+
+describe("la foto dell'originale", () => {
+  it("una voce senza foto dell'originale vale «nessuna»", () => {
+    expect(readVariantState({ prompt: "x", draft: DRAFT, originTitle: "y" })?.originImageUrl).toBeNull();
   });
 });
 
