@@ -877,7 +877,10 @@ describe("RecipeBookScreen", () => {
       stubRoutedFetch(zero(false));
       await cercaConCategoria();
 
-      expect(await screen.findByRole("heading", { name: "Nessuna ricetta" })).toBeInTheDocument();
+      // il vuoto passa per le richieste di ogni passo: si aspetta il corpo finale, o il
+      // «no» alla frase in più passerebbe a vuoto su uno stato intermedio
+      await screen.findByText(/Nessuna ricetta in «Dolci e Desserts» con queste parole/);
+      expect(screen.getByRole("heading", { name: "Nessuna ricetta" })).toBeInTheDocument();
       expect(screen.queryByText(/Ho guardato solo/)).toBeNull();
     });
   });
