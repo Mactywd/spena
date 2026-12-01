@@ -692,7 +692,7 @@ def _draft_out(draft: RecipeDraft) -> DraftOut:
         title=draft.title, description=draft.description, instructions=draft.instructions,
         servings=draft.servings,
         ingredients=[DraftIngredientOut(**vars(i)) for i in draft.ingredients],
-        cost=draft.cost,
+        cost=draft.cost, prep_minutes=draft.prep_minutes, cook_minutes=draft.cook_minutes,
     )
 
 

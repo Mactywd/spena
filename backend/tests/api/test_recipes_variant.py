@@ -203,11 +203,12 @@ async def test_una_variante_non_puo_avere_un_non_alimentare(logged_client, db_se
 def proposta() -> RecipeDraft:
     return RecipeDraft(
         title=TITOLO_VARIANTE, description=None, instructions="Cuoci. Condisci.",
-        servings=2, cost=1,
+        servings=2, cost=1, prep_minutes=15, cook_minutes=0,
         ingredients=[
             DraftIngredient(
                 raw_name="zucchero", role=IngredientRole.SECONDARY, quantity_text="1 pizzico",
                 ingredient_id=None, matched_name=None, confident=False, proposed_category="dolci",
+                note="a velo",
             )
         ],
     )
@@ -237,6 +238,9 @@ async def test_la_proposta_passa_dal_servizio_e_non_salva_niente(
     assert corpo["cost"] == 1
     assert corpo["ingredients"][0]["raw_name"] == "zucchero"
     assert corpo["ingredients"][0]["proposed_category"] == "dolci"
+    assert corpo["prep_minutes"] == 15
+    assert corpo["cook_minutes"] == 0
+    assert corpo["ingredients"][0]["note"] == "a velo"
     # propone e non salva: nel ricettario c'è sempre e solo l'originale
     assert await db_session.scalar(select(func.count()).select_from(Recipe)) == 1
 

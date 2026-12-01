@@ -18,6 +18,7 @@ class DraftIngredientOut(BaseModel):
     confident: bool
     proposed_category: str | None = None
     non_food: bool = False
+    note: str | None = None
 
 
 class DraftOut(BaseModel):
@@ -27,3 +28,5 @@ class DraftOut(BaseModel):
     servings: int | None
     ingredients: list[DraftIngredientOut]
     cost: int | None = None
+    prep_minutes: int | None = None
+    cook_minutes: int | None = None

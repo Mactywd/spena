@@ -570,3 +570,122 @@ async def test_una_somiglianza_incerta_con_un_non_alimentare_non_lo_dice(db_sess
     riga = (await draft_recipe(db_session, "torta", client=finto)).ingredients[0]
     assert riga.ingredient_id is None
     assert riga.non_food is False
+
+
+# ---- R8: i tempi e le note delle righe ----
+
+
+async def _originale_con_tempi(db_session, *, prep, cook):
+    from sqlalchemy import select
+
+    from app.db.models.recipe import RecipeSource
+    from app.repositories.recipes import create_recipe, get_recipe
+
+    ids = {i.name: i.id for i in (await db_session.execute(select(Ingredient))).scalars()}
+    ricetta = await create_recipe(
+        db_session, title="Pasta al pomodoro", description="Di sempre",
+        instructions="1. Cuoci la pasta.", servings=2,
+        source=RecipeSource.MANUAL, source_ref=None,
+        ingredients=[
+            (ids["pasta"], "primary", "180 g", "al dente"),
+            (ids["pomodoro"], "primary", "300 g", None),
+        ],
+        embedding=None, cost=1, prep_minutes=prep, cook_minutes=cook,
+    )
+    return await get_recipe(db_session, ricetta.id)
+
+
+async def test_la_domanda_della_variante_porta_note_e_tempi(db_session, anagrafica):
+    import json
+
+    originale = await _originale_con_tempi(db_session, prep=20, cook=40)
+    finto = FakeLlm(VARIANTE)
+    await draft_variant(db_session, originale, "senza basilico", client=finto)
+
+    ricetta = json.loads(user_of(finto.bodies[0]))["ricetta"]
+    assert ricetta["prep_minutes"] == 20
+    assert ricetta["cook_minutes"] == 40
+    assert {r["name"]: r["note"] for r in ricetta["ingredients"]} == {
+        "pasta": "al dente", "pomodoro": None,
+    }
+
+
+async def test_la_risposta_porta_tempi_e_note(db_session, anagrafica):
+    risposta = {
+        **DRAFT, "prep_minutes": 10, "cook_minutes": 0,
+        "ingredients": [
+            {"name": "pasta", "role": "primary", "quantity_text": "200 g",
+             "category": "cereali", "note": "al dente"},
+        ],
+    }
+    draft = await draft_recipe(db_session, "insalata", client=FakeLlm(risposta))
+    assert draft.prep_minutes == 10
+    assert draft.cook_minutes == 0
+    assert draft.ingredients[0].note == "al dente"
+
+
+async def test_un_tempo_null_della_variante_riprende_l_originale(db_session, anagrafica):
+    originale = await _originale_con_tempi(db_session, prep=20, cook=40)
+    risposta = {**VARIANTE, "prep_minutes": None, "cook_minutes": 0}
+    draft = await draft_variant(db_session, originale, "senza cottura", client=FakeLlm(risposta))
+    assert draft.prep_minutes == 20
+    assert draft.cook_minutes == 0
+
+
+async def test_un_tempo_fuori_scala_della_variante_riprende_l_originale(db_session, anagrafica):
+    originale = await _originale_con_tempi(db_session, prep=20, cook=40)
+    risposta = {**VARIANTE, "prep_minutes": -5, "cook_minutes": 5000}
+    draft = await draft_variant(db_session, originale, "boh", client=FakeLlm(risposta))
+    assert (draft.prep_minutes, draft.cook_minutes) == (20, 40)
+
+
+@pytest.mark.parametrize("value", [-1, 1441, 12.5, "10", True, None])
+def test_un_tempo_fuori_scala_vale_niente(value):
+    from app.services.ai_recipes import minutes_in_scale
+
+    assert minutes_in_scale(value) is None
+
+
+def test_i_tempi_agli_estremi_restano():
+    from app.services.ai_recipes import minutes_in_scale
+
+    assert minutes_in_scale(0) == 0
+    assert minutes_in_scale(1440) == 1440
+
+
+async def test_nella_stesura_un_tempo_null_resta_null(db_session, anagrafica):
+    risposta = {**DRAFT, "prep_minutes": None, "cook_minutes": None}
+    draft = await draft_recipe(db_session, "qualcosa", client=FakeLlm(risposta))
+    assert draft.prep_minutes is None
+    assert draft.cook_minutes is None
+
+
+async def test_la_nota_si_tronca_e_si_pulisce(db_session, anagrafica):
+    risposta = {
+        **DRAFT,
+        "ingredients": [
+            {"name": "pasta", "role": "primary", "quantity_text": "1", "category": "cereali",
+             "note": "x" * 400},
+            {"name": "pomodoro", "role": "primary", "quantity_text": "1", "category": "verdura",
+             "note": "  "},
+        ],
+    }
+    draft = await draft_recipe(db_session, "qualcosa", client=FakeLlm(risposta))
+    assert draft.ingredients[0].note == "x" * 300
+    assert draft.ingredients[1].note is None
+
+
+async def test_una_risposta_senza_i_campi_nuovi_vale_ancora(db_session, anagrafica):
+    draft = await draft_recipe(db_session, "qualcosa", client=FakeLlm(DRAFT))
+    assert draft.prep_minutes is None
+    assert draft.cook_minutes is None
+    assert all(i.note is None for i in draft.ingredients)
+    assert draft.title == "Pasta al pomodoro"
+
+
+def test_lo_schema_vuole_i_campi_nuovi():
+    assert {"prep_minutes", "cook_minutes"} <= set(DRAFT_SCHEMA["required"])
+    righe = DRAFT_SCHEMA["properties"]["ingredients"]["items"]
+    assert "note" in righe["required"]
+    assert "note" in righe["properties"]
+    assert '"prep_minutes"' in SYSTEM_PROMPT and '"cook_minutes"' in SYSTEM_PROMPT
