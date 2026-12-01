@@ -1,10 +1,21 @@
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useLocation } from "react-router-dom";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
+import { Card } from "../../components/ui/Card";
 import { Screen } from "../../components/ui/Screen";
 import { SectionHeading } from "../../components/ui/SectionHeading";
 import { ContextCard } from "../substitutes/IngredientSubstitutes";
-import { fetchReviewSubstitutes, REVIEW_KEY, REVIEW_SUBSTITUTES_KEY } from "./reviewApi";
+import type { ReviewFood } from "./api";
+import { chooseFood, nutritionKey } from "./nutrition";
+import {
+  fetchReviewFoods,
+  fetchReviewSubstitutes,
+  REVIEW_FOODS_KEY,
+  REVIEW_KEY,
+  REVIEW_SUBSTITUTES_KEY,
+} from "./reviewApi";
 
 /** «Da rivedere»: quel che l'AI ha deciso e nessuno ha ancora guardato.
  *
@@ -26,6 +37,14 @@ export function ReviewScreen() {
       return lastPage.voices.length > 0 && loaded < lastPage.total ? loaded : undefined;
     },
   });
+  const foods = useQuery({ queryKey: REVIEW_FOODS_KEY, queryFn: fetchReviewFoods });
+  // arrivando su `#alimenti` la sezione si scorre in vista, una volta che c'è il suo corpo
+  const { hash } = useLocation();
+  const foodsSection = useRef<HTMLElement>(null);
+  const foodsReady = !foods.isPending;
+  useEffect(() => {
+    if (hash === "#alimenti" && foodsReady) foodsSection.current?.scrollIntoView?.();
+  }, [hash, foodsReady]);
   const voices = list.data?.pages.flatMap((page) => page.voices) ?? [];
 
   function saved() {
@@ -79,6 +98,30 @@ export function ReviewScreen() {
     );
   }
 
+  let foodsContent;
+  if (foods.isPending) {
+    foodsContent = <p className="px-1 text-sm text-ink-soft">Carico…</p>;
+  } else if (foods.isError) {
+    foodsContent = (
+      <div className="flex flex-col items-start gap-2 px-1">
+        <Alert>Non sono riuscito a leggere gli alimenti da controllare.</Alert>
+        <Button busy={foods.isFetching} onClick={() => void foods.refetch()}>
+          Riprova a leggerli
+        </Button>
+      </div>
+    );
+  } else if (foods.data.length === 0) {
+    foodsContent = <p className="px-1 text-sm text-ink-soft">Nessun alimento da controllare.</p>;
+  } else {
+    foodsContent = (
+      <div className="flex flex-col gap-2">
+        {foods.data.map((item) => (
+          <FoodRow key={item.ingredient_id} item={item} />
+        ))}
+      </div>
+    );
+  }
+
   return (
     <Screen
       title="Da rivedere"
@@ -89,6 +132,44 @@ export function ReviewScreen() {
         <SectionHeading>Sostituti da rivedere</SectionHeading>
         {content}
       </section>
+      <section id="alimenti" ref={foodsSection}>
+        <SectionHeading>Alimenti da controllare</SectionHeading>
+        {foodsContent}
+      </section>
     </Screen>
+  );
+}
+
+/** Una scelta CIQUAL dell'AI fuori reparto: «Va bene così» la rimanda come scelta a mano. */
+function FoodRow({ item }: { item: ReviewFood }) {
+  const queryClient = useQueryClient();
+  const confirm = useMutation({
+    mutationFn: () => chooseFood(item.ingredient_id, item.food.code),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: REVIEW_KEY });
+      void queryClient.invalidateQueries({ queryKey: nutritionKey(item.ingredient_id) });
+    },
+  });
+  return (
+    <Card className="flex flex-col items-start gap-2">
+      <div>
+        <Link
+          to={`/anagrafica/ingrediente/${item.ingredient_id}`}
+          className="font-medium underline underline-offset-4"
+        >
+          {item.ingredient_name}
+        </Link>
+        <p className="text-sm text-ink-soft">{`${item.category} · ${item.food.name_fr}`}</p>
+      </div>
+      <Button
+        variant="secondary"
+        busy={confirm.isPending}
+        aria-label={`Va bene così: ${item.ingredient_name}`}
+        onClick={() => confirm.mutate()}
+      >
+        Va bene così
+      </Button>
+      {confirm.isError && <Alert>Non sono riuscito a salvare. Riprova.</Alert>}
+    </Card>
   );
 }

@@ -133,3 +133,11 @@ export interface ReviewSubstitutes {
   total: number;
   voices: ReviewVoice[];
 }
+
+/** Una scelta CIQUAL dell'AI fuori dal reparto dell'ingrediente: da controllare. */
+export interface ReviewFood {
+  ingredient_id: string;
+  ingredient_name: string;
+  category: string;
+  food: { code: string; name_fr: string; group_fr: string | null };
+}

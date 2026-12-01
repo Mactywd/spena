@@ -7,14 +7,23 @@ import { Card } from "../../components/ui/Card";
 import { SectionHeading } from "../../components/ui/SectionHeading";
 import { CiqualPicker } from "./CiqualPicker";
 import { UnitWeights } from "./UnitWeights";
-import { decidedText, fetchNutrition, forgetFood, nutritionKey, type IngredientNutrition } from "./nutrition";
+import {
+  chooseFood,
+  decidedText,
+  fetchNutrition,
+  forgetFood,
+  groupText,
+  nutritionKey,
+  type IngredientNutrition,
+} from "./nutrition";
+import { REVIEW_KEY } from "./reviewApi";
 
 /** «Valori nutrizionali» nella scheda di un alimento in Anagrafica (S4, fetta 1).
  *
  * Legge la sua rotta, non la scheda: così la scheda non cambia forma (spec §4.17). Una
  * lettura fallita non è un avviso (`role="alert"`) e il suo pulsante non si chiama
  * «Riprova»: la scheda ha già i suoi, e due con lo stesso nome non si distinguerebbero. */
-export function NutritionSection({ ingredientId }: { ingredientId: string }) {
+export function NutritionSection({ ingredientId, category }: { ingredientId: string; category?: string }) {
   const queryClient = useQueryClient();
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: nutritionKey(ingredientId),
@@ -29,6 +38,15 @@ export function NutritionSection({ ingredientId }: { ingredientId: string }) {
       setNote("Scelta annullata: l'AI lo abbinerà al prossimo giro.");
       // un alimento tolto cambia il conto delle ricette
       void queryClient.invalidateQueries({ queryKey: ["recipe-nutrition"] });
+    },
+  });
+
+  // «Va bene così»: la stessa scelta, rimandata come scelta a mano
+  const confirm = useMutation({
+    mutationFn: (code: string) => chooseFood(ingredientId, code),
+    onSuccess: (next) => {
+      queryClient.setQueryData(nutritionKey(ingredientId), next);
+      void queryClient.invalidateQueries({ queryKey: REVIEW_KEY });
     },
   });
 
@@ -67,6 +85,10 @@ export function NutritionSection({ ingredientId }: { ingredientId: string }) {
         onForget={() => forget.mutate()}
         forgetting={forget.isPending}
         forgetFailed={forget.isError}
+        category={category}
+        onConfirm={(code) => confirm.mutate(code)}
+        confirming={confirm.isPending}
+        confirmFailed={confirm.isError}
       />
     );
   }
@@ -99,6 +121,10 @@ function Decision({
   onForget,
   forgetting,
   forgetFailed,
+  category,
+  onConfirm,
+  confirming,
+  confirmFailed,
 }: {
   data: IngredientNutrition;
   note: string | null;
@@ -106,6 +132,10 @@ function Decision({
   onForget: () => void;
   forgetting: boolean;
   forgetFailed: boolean;
+  category?: string;
+  onConfirm: (code: string) => void;
+  confirming: boolean;
+  confirmFailed: boolean;
 }) {
   if (data.state === "undecided") {
     return (
@@ -139,6 +169,17 @@ function Decision({
             : `${data.source} · ${decidedText(data.decided_by)}`}
         </p>
       </div>
+      {food && data.to_check && groupText(food.group_fr) && (
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-sm text-low">
+            {`Da controllare: l'AI ha scelto un alimento di «${groupText(food.group_fr)}», che non è del reparto «${category ?? ""}».`}
+          </p>
+          <Button variant="secondary" busy={confirming} onClick={() => onConfirm(food.code)}>
+            Va bene così
+          </Button>
+          {confirmFailed && <Alert>Non sono riuscito a salvare. Riprova.</Alert>}
+        </div>
+      )}
       {food && <NutrientTable caption="Per 100 g" rows={data.nutrients ?? []} />}
       <div className="flex flex-col items-start gap-2">
         <Button variant="secondary" onClick={onPick}>

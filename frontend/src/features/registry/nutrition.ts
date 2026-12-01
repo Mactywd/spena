@@ -25,7 +25,16 @@ export type IngredientNutrition = {
   weights: UnitWeight[];
   source: string;
   citation: string;
+  /** Lo dice il server: una scelta dell'AI il cui gruppo non è del reparto. Il frontend
+   * non lo ricalcola. */
+  to_check?: boolean;
 };
+
+/** Il gruppo CIQUAL come si legge: il file ha gli a capo dentro i nomi. */
+export function groupText(group: string | null): string | null {
+  const text = group?.replace(/\s+/g, " ").trim();
+  return text ? text : null;
+}
 
 /** Sotto `registry`: ogni correzione dell'anagrafica rinfresca `["registry"]`
  * (`refreshAfterCorrection`), e con lei questa sezione. */
