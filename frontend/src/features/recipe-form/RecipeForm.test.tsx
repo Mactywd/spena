@@ -82,6 +82,36 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("i tempi e la foto nel modulo", () => {
+  it("i campi dei tempi", () => {
+    stubCategories([[], 200]);
+    renderForm(valuesFromRecipe({ ...DETAIL, prep_minutes: 10 }));
+    expect(screen.getByLabelText("Preparazione, in minuti")).toHaveValue("10");
+    expect(screen.getByLabelText("Cottura, in minuti")).toHaveValue("");
+  });
+
+  it("togliere la foto", async () => {
+    stubCategories([[], 200]);
+    renderForm(valuesFromRecipe({ ...DETAIL, image_url: "https://esempio.invalid/a.jpg" }));
+
+    expect(screen.queryByText("La foto si toglie salvando.")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Togli la foto" }));
+    expect(screen.getByText("La foto si toglie salvando.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Togli la foto" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Tienila" }));
+    expect(screen.queryByText("La foto si toglie salvando.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Togli la foto" })).toBeInTheDocument();
+  });
+
+  it("senza foto non c'è nessuno dei due", () => {
+    stubCategories([[], 200]);
+    renderForm(valuesFromRecipe(DETAIL));
+    expect(screen.queryByRole("button", { name: "Togli la foto" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tienila" })).toBeNull();
+  });
+});
+
 describe("RecipeForm riempito da una ricetta", () => {
   it("parte dai suoi valori, descrizione e categoria comprese", () => {
     stubCategories([[], 200]);

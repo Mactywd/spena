@@ -18,6 +18,7 @@ export const QUANTITY_MAX = 100;
 export const NOTE_MAX = 300;
 const SERVINGS_MIN = 1;
 const SERVINGS_MAX = 50;
+const MINUTES_MAX = 1440;
 
 /** Una riga di ingrediente del modulo. Le righe della bozza, quelle scelte a mano e
  * quelle di una ricetta già salvata convivono nella stessa lista: cambia solo chi ha
@@ -61,6 +62,14 @@ export interface RecipeFormValues {
   // `null` è «non indicato»: una ricetta scritta a mano parte senza costo
   cost: number | null;
   instructions: string;
+  // stringhe come le porzioni: vuoto è «non indicato», non uno zero
+  prepMinutesText: string;
+  cookMinutesText: string;
+  /** La foto che la ricetta ha ora (o quella dell'originale, in una variante); `null`
+   * se non ne ha: senza, «Togli la foto» non c'è. */
+  imageUrl: string | null;
+  /** Vero dopo «Togli la foto», finché non si preme «Tienila»: si manda salvando. */
+  removeImage: boolean;
   lines: FormLine[];
 }
 
@@ -71,6 +80,10 @@ export const EMPTY_FORM: RecipeFormValues = {
   servingsText: "",
   cost: null,
   instructions: "",
+  prepMinutesText: "",
+  cookMinutesText: "",
+  imageUrl: null,
+  removeImage: false,
   lines: [],
 };
 
@@ -96,7 +109,7 @@ export function lineFromDraft(line: DraftIngredient, index: number): FormLine {
     included: !uncertain,
     proposedCategory: attached ? null : line.proposed_category ?? null,
     nonFood: !attached && line.non_food === true,
-    note: null,
+    note: line.note ?? null,
   };
 }
 
@@ -244,6 +257,10 @@ export function valuesFromRecipe(recipe: RecipeDetail): RecipeFormValues {
     servingsText: recipe.servings === null ? "" : String(recipe.servings),
     cost: recipe.cost,
     instructions: recipe.instructions,
+    prepMinutesText: recipe.prep_minutes === null ? "" : String(recipe.prep_minutes),
+    cookMinutesText: recipe.cook_minutes === null ? "" : String(recipe.cook_minutes),
+    imageUrl: recipe.image_url,
+    removeImage: false,
     lines: recipe.ingredients.map(lineFromRecipe),
   };
 }
@@ -258,6 +275,8 @@ export function applyDraft(values: RecipeFormValues, draft: RecipeDraft): Recipe
     instructions: draft.instructions,
     servingsText: String(draft.servings ?? ""),
     cost: draft.cost,
+    prepMinutesText: draft.prep_minutes == null ? "" : String(draft.prep_minutes),
+    cookMinutesText: draft.cook_minutes == null ? "" : String(draft.cook_minutes),
     lines: [...draft.ingredients.map(lineFromDraft), ...values.lines.filter((line) => line.manual)],
   };
 }
@@ -305,6 +324,12 @@ export function validationProblem(values: RecipeFormValues): string | null {
   if (servings !== "" && (Number(servings) < SERVINGS_MIN || Number(servings) > SERVINGS_MAX))
     return `Le porzioni devono stare tra ${SERVINGS_MIN} e ${SERVINGS_MAX}. Lascia il campo vuoto se non lo sai: vuoto è meglio di inventato.`;
 
+  for (const text of [values.prepMinutesText, values.cookMinutesText]) {
+    const minutes = text.trim();
+    if (minutes !== "" && (!/^\d+$/.test(minutes) || Number(minutes) > MINUTES_MAX))
+      return `I minuti vanno scritti come numero intero, da 0 a ${MINUTES_MAX}.`;
+  }
+
   const tooLong = savableLines(values.lines).find(
     (line) => line.quantityText.trim().length > QUANTITY_MAX
   );
@@ -340,6 +365,11 @@ function lineBody(line: FormLine): RecipeIngredientBody {
       };
 }
 
+function minutesOf(text: string): number | null {
+  const minutes = text.trim();
+  return minutes === "" ? null : Number(minutes);
+}
+
 export function recipeBody(values: RecipeFormValues): RecipeBody {
   const servings = values.servingsText.trim();
   const description = values.description.trim();
@@ -350,6 +380,10 @@ export function recipeBody(values: RecipeFormValues): RecipeBody {
     instructions: values.instructions,
     servings: servings === "" ? null : Number(servings),
     cost: values.cost,
+    prep_minutes: minutesOf(values.prepMinutesText),
+    cook_minutes: minutesOf(values.cookMinutesText),
+    // solo quando è vero: un corpo senza la chiave è quello di sempre
+    ...(values.removeImage ? { remove_image: true as const } : {}),
     ingredients: savableLines(values.lines).map(lineBody),
   };
 }

@@ -267,9 +267,10 @@ describe("la variante, dalla proposta al salvataggio (R8)", () => {
       derived_from_id: "r1",
       ingredients: [{ ingredient_id: "i1", role: "primary", quantity_text: "200 g" }],
     });
-    // la foto e i tempi li copia il server dall'originale (Mattia, 2026-10-13): il modulo
-    // non li ha, e non li manda
-    for (const campo of ["image_url", "prep_minutes", "cook_minutes"]) {
+    // i tempi ora li porta il modulo, sempre (Mattia, 2026-11-23: l'AI li propone); la
+    // foto resta quella dell'originale, e il modulo non manda né l'indirizzo né remove_image
+    expect(corpo).toMatchObject({ prep_minutes: null, cook_minutes: null });
+    for (const campo of ["image_url", "remove_image"]) {
       expect(corpo).not.toHaveProperty(campo);
     }
     // l'originale non si tocca: nessuna PUT e nessuna PATCH

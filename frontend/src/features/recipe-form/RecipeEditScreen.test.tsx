@@ -117,6 +117,39 @@ describe("la modifica di una ricetta (R10 §6.2)", () => {
     expect(corpo.source).toBeUndefined();
   });
 
+  it("«Togli la foto» e «Salva» mandano remove_image; senza toccarla non si manda", async () => {
+    const conFoto = { ...DETAIL, image_url: "https://esempio.invalid/a.jpg" };
+    const spy = stubFetch((path, init) => {
+      if (init?.method === "PUT") return [conFoto, 200];
+      if (path.endsWith("/recipes/r1")) return [conFoto, 200];
+      return undefined;
+    });
+    renderEdit();
+
+    await screen.findByDisplayValue("Pasta al pomodoro");
+    await userEvent.click(screen.getByRole("button", { name: "Salva le modifiche" }));
+    await screen.findByText("Salvata.");
+    const senza = spy.mock.calls.find(([, init]) => init?.method === "PUT")!;
+    expect(JSON.parse(String(senza[1]!.body))).not.toHaveProperty("remove_image");
+  });
+
+  it("«Togli la foto» poi «Salva» manda remove_image: true", async () => {
+    const conFoto = { ...DETAIL, image_url: "https://esempio.invalid/a.jpg" };
+    const spy = stubFetch((path, init) => {
+      if (init?.method === "PUT") return [conFoto, 200];
+      if (path.endsWith("/recipes/r1")) return [conFoto, 200];
+      return undefined;
+    });
+    renderEdit();
+
+    await screen.findByDisplayValue("Pasta al pomodoro");
+    await userEvent.click(screen.getByRole("button", { name: "Togli la foto" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salva le modifiche" }));
+    await screen.findByText("Salvata.");
+    const put = spy.mock.calls.find(([, init]) => init?.method === "PUT")!;
+    expect(JSON.parse(String(put[1]!.body)).remove_image).toBe(true);
+  });
+
   it("salvando manda la versione letta", async () => {
     const spy = stubFetch((_path, init) => (init?.method === "PUT" ? [DETAIL, 200] : undefined));
     renderEdit();
