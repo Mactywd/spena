@@ -366,6 +366,34 @@ describe("RecipeBookScreen", () => {
     expect(screen.getByLabelText("Cerca nel ricettario")).not.toBeDisabled();
   });
 
+  it("una rilettura fallita tiene le ricette e lo dice", async () => {
+    let giu = false;
+    stubRoutedFetch((path) => {
+      if (path.includes("/recipes/search?")) return giu ? [{ detail: "giù" }, 500] : [RESULTS, 200];
+      return CODA_CON_CATEGORIE(path);
+    });
+    const { client } = renderScreen();
+    expect(await screen.findByText("Pasta all'aglio")).toBeDefined();
+
+    giu = true;
+    await client.invalidateQueries({ queryKey: ["recipes"] });
+
+    expect(
+      await screen.findByText(
+        "Non sono riuscito ad aggiornare il ricettario. Le ricette qui sotto sono dell'ultimo caricamento."
+      )
+    ).toBeDefined();
+    const elenco = screen.getByRole("list", { name: "Ricette trovate" });
+    expect(within(elenco).getByText("Pasta all'aglio")).toBeDefined();
+    expect(within(elenco).getByText("Pasta al pomodoro")).toBeDefined();
+    expect(screen.queryByText("Non sono riuscito a cercare nel ricettario.")).toBeNull();
+
+    giu = false;
+    await userEvent.click(screen.getByRole("button", { name: "Riprova" }));
+    await waitFor(() => expect(screen.queryByText(/Non sono riuscito ad aggiornare/)).toBeNull());
+    expect(screen.getByText("Pasta all'aglio")).toBeDefined();
+  });
+
   it("una ricerca fallita offre «Riprova», che riprova davvero", async () => {
     let giu = true;
     stubRoutedFetch((path) => {

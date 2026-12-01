@@ -233,7 +233,8 @@ export function RecipeBookScreen() {
   const {
     data,
     isLoading,
-    isError,
+    isLoadingError,
+    isRefetchError,
     isFetchNextPageError,
     fetchNextPage,
     hasNextPage,
@@ -263,8 +264,12 @@ export function RecipeBookScreen() {
   const lastPage = data?.pages.at(-1);
   const total = lastPage?.total ?? null;
   const totalIsLowerBound = lastPage?.totalIsLowerBound ?? false;
-  // l'errore di una pagina successiva non cancella quel che è già a video
-  const searchFailed = isError && !isFetchNextPageError;
+  // Una chiave nuova (una ricerca diversa) non ha dati: se fallisce, l'errore resta
+  // pieno. Una rilettura fallita (per esempio dopo un'invalidazione) ha già le righe:
+  // restano a video, con un avviso sopra. L'errore di una pagina successiva non è
+  // né l'uno né l'altro: `isRefetchError` lo esclude da sé.
+  const searchFailed = isLoadingError;
+  const refreshFailed = isRefetchError;
 
   // le categorie presenti, non tutte quelle possibili: un filtro che offre voci
   // vuote porta a una schermata vuota
@@ -388,6 +393,14 @@ export function RecipeBookScreen() {
       {!isLoading && searchFailed && (
         <ErrorState
           message="Non sono riuscito a cercare nel ricettario."
+          onRetry={() => void refetch()}
+          retrying={isRefetching}
+        />
+      )}
+
+      {!isLoading && refreshFailed && (
+        <ErrorState
+          message="Non sono riuscito ad aggiornare il ricettario. Le ricette qui sotto sono dell'ultimo caricamento."
           onRetry={() => void refetch()}
           retrying={isRefetching}
         />
