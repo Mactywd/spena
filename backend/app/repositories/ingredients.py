@@ -111,8 +111,18 @@ class ScoredIngredient:
 def _folded(column):
     """La colonna come la confronta il riscontro: senza accenti, apostrofi e trattini
     (le stesse `FOLD_FROM`/`FOLD_TO` di `fold_for_match`), e con uno spazio davanti,
-    così «all'inizio di una parola» diventa «dopo uno spazio» anche per la prima."""
-    return func.concat(" ", func.translate(column, FOLD_FROM, FOLD_TO, type_=String))
+    così «all'inizio di una parola» diventa «dopo uno spazio» anche per la prima.
+    Gli spazi doppi (anche quelli nati da un apostrofo seguito da uno spazio) si
+    riducono a uno, come fa `split()` in `fold_for_match`. Non si tocca lo spazio in
+    testa e in coda: nei nomi e negli alias dell'anagrafica non c'è, perché lo scrive
+    `canonical_name` con `strip()`."""
+    return func.concat(
+        " ",
+        func.regexp_replace(
+            func.translate(column, FOLD_FROM, FOLD_TO, type_=String),
+            " {2,}", " ", "g", type_=String,
+        ),
+    )
 
 
 async def _suggestion_candidates(

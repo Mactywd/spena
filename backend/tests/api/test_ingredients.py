@@ -428,3 +428,12 @@ async def test_l_elenco_intero_tiene_il_limite_e_il_kind(logged_client, db_sessi
 async def test_trim_che_non_e_un_booleano_e_un_422(logged_client):
     risposta = await logged_client.get("/api/v1/ingredients/search", params={"q": "zucch", "trim": "boh"})
     assert risposta.status_code == 422
+
+
+async def test_un_alias_con_l_apostrofo_e_lo_spazio_combacia(logged_client, db_session):
+    tonno = Ingredient(name="tonno", display_name="Tonno", category=IngredientCategory.PESCE)
+    tonno.aliases.append(IngredientAlias(alias="tonno sott' olio", source="manual"))
+    db_session.add(tonno)
+    await db_session.flush()
+    trovati = (await logged_client.get("/api/v1/ingredients/search?q=tonno sott'olio")).json()
+    assert "tonno" in [i["name"] for i in trovati]

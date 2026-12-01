@@ -7,6 +7,7 @@ come una parte dei bersagli — mentre «contiene il testo» sì. Per questo il 
 prima chi contiene il testo, e il punteggio solo quando nessuno lo contiene.
 """
 
+import unicodedata
 from collections.abc import Iterable, Sequence
 from typing import Protocol, TypeVar
 
@@ -29,9 +30,10 @@ _FOLD_TABLE = str.maketrans(FOLD_FROM, FOLD_TO)
 
 def fold_for_match(text: str) -> str:
     """Il testo cercato come lo confronta il riscontro: senza accenti, con apostrofi e
-    trattini diventati spazi, e gli spazi ridotti a uno. Riceve testo già in minuscolo,
+    trattini diventati spazi, e gli spazi ridotti a uno. Prima si normalizza in NFC, così
+    una lettera con l'accento scomposto si piega come quella composta. Riceve testo già in minuscolo,
     come i nomi e gli alias dell'anagrafica."""
-    return " ".join(text.translate(_FOLD_TABLE).split())
+    return " ".join(unicodedata.normalize("NFC", text).translate(_FOLD_TABLE).split())
 
 
 def matched_alias(query: str, name: str, aliases: Iterable[str]) -> str | None:

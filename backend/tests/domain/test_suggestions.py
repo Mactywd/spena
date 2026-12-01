@@ -8,6 +8,7 @@ riscontri, riscontri e sfumati, solo sfumati sopra e sotto le due soglie, il lim
 from dataclasses import dataclass
 
 import pytest
+from sqlalchemy import literal, select
 
 from app.domain.suggestions import (
     FOLD_FROM,
@@ -16,6 +17,7 @@ from app.domain.suggestions import (
     matched_alias,
     trim_suggestions,
 )
+from app.repositories.ingredients import _folded
 
 
 @dataclass(frozen=True)
@@ -131,3 +133,26 @@ def test_fold_for_match(raw, expected):
 )
 def test_matched_alias(query, name, aliases, expected):
     assert matched_alias(query, name, aliases) == expected
+
+
+def test_la_piega_normalizza_in_nfc():
+    """«caffè» con la `e` e l'accento grave scomposto si piega come quello composto."""
+    assert fold_for_match("caffe\u0300") == "caffe"
+    assert fold_for_match("caffè") == "caffe"
+
+
+_TESTI_DELLA_PIEGA = [
+    *[f"x{c}y" for c in FOLD_FROM],
+    "sott' olio",
+    "sott'olio",
+    "pan  grattato",
+    "caffè",
+]
+
+
+@pytest.mark.parametrize("testo", _TESTI_DELLA_PIEGA)
+async def test_i_due_lati_della_piega_sono_uguali(db_session, testo):
+    """`_folded` (database) e `fold_for_match` (Python) sono due copie della stessa
+    regola: qui si prova che non si scollano."""
+    lato_database = (await db_session.execute(select(_folded(literal(testo))))).scalar_one()
+    assert lato_database == " " + fold_for_match(testo)
