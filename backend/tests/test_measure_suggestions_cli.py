@@ -162,3 +162,32 @@ async def test_la_sola_lettura_rifiuta_una_scrittura(engine):
                      "VALUES (gen_random_uuid(), 'x', 'X', 'altro', 'food')")
             )
         await session.rollback()
+
+
+async def test_main_apre_la_sola_lettura_prima_di_leggere(engine, monkeypatch):
+    """Il comando vero: `begin_read_only` gira per primo, sulla stessa sessione che poi
+    legge l'anagrafica. Senza questa riga in `main` ogni altro test resterebbe verde."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.cli import measure_suggestions as modulo
+
+    chiamate: list[tuple[str, object]] = []
+    vera_apertura = modulo.begin_read_only
+    vera_lettura = modulo.load_catalog
+
+    async def spia_apertura(session):
+        chiamate.append(("begin_read_only", session))
+        await vera_apertura(session)
+
+    async def spia_lettura(session):
+        chiamate.append(("load_catalog", session))
+        return await vera_lettura(session)
+
+    monkeypatch.setattr(modulo, "SessionLocal", async_sessionmaker(engine, expire_on_commit=False))
+    monkeypatch.setattr(modulo, "begin_read_only", spia_apertura)
+    monkeypatch.setattr(modulo, "load_catalog", spia_lettura)
+
+    assert await modulo.main() == 0
+
+    assert [nome for nome, _ in chiamate] == ["begin_read_only", "load_catalog"]
+    assert chiamate[0][1] is chiamate[1][1]

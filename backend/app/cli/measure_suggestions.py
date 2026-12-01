@@ -103,7 +103,8 @@ def longer_texts(name: str, rng: random.Random) -> list[str]:
 
 def build_probes(catalog: list[CatalogEntry], rng: random.Random) -> list[Probe]:
     """Le prove, nell'ordine in cui il seme le rende ripetibili: prima i nomi, poi il
-    campione di alias, poi i refusi, in fondo le due famiglie nuove. `catalog` va passato già ordinato per nome."""
+    campione di alias, poi i refusi, in fondo le due famiglie nuove.
+    `catalog` va passato già ordinato per nome."""
     probes: list[Probe] = []
     for entry in catalog:
         name = entry.name
