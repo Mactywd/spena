@@ -5,6 +5,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "../../test/queryClient";
 import { MemoryRouter } from "react-router-dom";
 import { RecipeBookScreen } from "./RecipeBookScreen";
+import { EMPTY_FILTERS, saveFilters } from "./recipeFilters";
 
 // `kind` c'è perché c'è nella risposta vera, e perché i filtri ricordati scartano un
 // ingrediente che non ce l'ha: senza, il test del ricordo mentirebbe
@@ -883,6 +884,37 @@ describe("RecipeBookScreen", () => {
       expect(screen.getByRole("heading", { name: "Nessuna ricetta" })).toBeInTheDocument();
       expect(screen.queryByText(/Ho guardato solo/)).toBeNull();
     });
+  });
+
+  it("una categoria ricordata che il ricettario non ha più si vede scelta", async () => {
+    saveFilters({ ...EMPTY_FILTERS, category: "Zuppe fredde" });
+    const fetchMock = stubRoutedFetch(CODA_CON_CATEGORIE);
+    renderScreen();
+
+    await screen.findByRole("button", { name: "Filtri, 1 attivo" });
+    await apriFiltri();
+    const menu = await screen.findByLabelText("Categoria");
+    expect(menu).toHaveValue("Zuppe fredde");
+    expect(within(menu).getByRole("option", { name: "Zuppe fredde" })).toBeInTheDocument();
+
+    await userEvent.selectOptions(menu, "Tutte");
+
+    expect(await screen.findByRole("button", { name: "Filtri" })).toBeInTheDocument();
+    await waitFor(() => expect(ultimaRicerca(fetchMock)).not.toContain("category="));
+  });
+
+  it("con le categorie che non arrivano, la ricordata resta nel menu", async () => {
+    saveFilters({ ...EMPTY_FILTERS, category: "Primi piatti" });
+    stubRoutedFetch((path) =>
+      path.includes("/recipes/categories") ? [{ detail: "errore" }, 500] : CODA_CON_CATEGORIE(path)
+    );
+    renderScreen();
+
+    await screen.findByText("Pasta all'aglio");
+    await apriFiltri();
+    const menu = await screen.findByLabelText("Categoria");
+    expect(menu).toHaveValue("Primi piatti");
+    expect(within(menu).getByRole("option", { name: "Tutte" })).toBeInTheDocument();
   });
 
   it("senza categorie nel ricettario il filtro non compare", async () => {

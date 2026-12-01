@@ -37,10 +37,14 @@ export function RecipeFiltersPanel({
   /** assente quando non c'è niente da azzerare: allora «Azzera» non c'è */
   onReset?: () => void;
 }) {
+  // la categoria scelta c'è sempre fra le voci: ricordata dalla sessione, vale e «Filtri»
+  // la conta anche quando il ricettario non la elenca (le categorie non sono arrivate, o
+  // quella non c'è più). Senza, il menu mostrava «Tutte» su un filtro acceso
+  const shown = category && !categories.includes(category) ? [...categories, category] : categories;
   return (
     <div id={id} hidden={!open}>
       <div className="mt-2 flex flex-col gap-3 rounded-2xl bg-card p-3">
-        {categories.length > 0 && (
+        {shown.length > 0 && (
           <label className="text-sm font-medium text-ink-soft">
             Categoria
             <select
@@ -50,7 +54,7 @@ export function RecipeFiltersPanel({
               className="mt-1.5"
             >
               <option value="">Tutte</option>
-              {categories.map((name) => (
+              {shown.map((name) => (
                 <option key={name} value={name}>
                   {name}
                 </option>
