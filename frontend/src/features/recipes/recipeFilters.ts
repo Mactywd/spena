@@ -42,10 +42,11 @@ export function filtersButtonName(count: number): string {
 
 /** Quante ricette rispondono, a parole. `null` quando il server non lo dice: meglio nessun
  * numero che uno inventato. Con `lowerBound` e `total >= 1`, il numero è un minimo:
- * la piscina di candidati era piena, potrebbero essercene altri. */
+ * la piscina di candidati era piena, potrebbero essercene altri. A zero il minimo vuol
+ * dire «fra i candidati guardati, nessuna»: lo zero filtrato arriva così dal server. */
 export function resultsLabel(total: number | null, lowerBound = false): string | null {
   if (total === null) return null;
-  if (total === 0) return "Nessuna ricetta";
+  if (total === 0) return lowerBound ? "Nessuna fra le più vicine" : "Nessuna ricetta";
   const prefix = lowerBound ? "almeno " : "";
   return total === 1 ? `${prefix}1 ricetta` : `${prefix}${total} ricette`;
 }

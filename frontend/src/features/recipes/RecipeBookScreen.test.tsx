@@ -844,6 +844,44 @@ describe("RecipeBookScreen", () => {
     );
   });
 
+  describe("uno zero a piscina piena", () => {
+    const zero = (lowerBound: boolean) => (path: string): Risposta => {
+      if (path.includes("/recipes/search?")) {
+        return [[], 200, lowerBound
+          ? { "X-Total-Count": "0", "X-Total-Count-Lower-Bound": "1" }
+          : { "X-Total-Count": "0" }];
+      }
+      return CODA_CON_CATEGORIE(path);
+    };
+    const cercaConCategoria = async () => {
+      renderScreen();
+      await userEvent.type(await screen.findByLabelText("Cerca nel ricettario"), "bulloni");
+      await apriFiltri();
+      await userEvent.selectOptions(await screen.findByLabelText("Categoria"), "Dolci e Desserts");
+    };
+
+    it("uno zero a piscina piena dice che ho guardato solo le più vicine", async () => {
+      stubRoutedFetch(zero(true));
+      await cercaConCategoria();
+
+      // il vuoto passa per le richieste di ogni passo (parole, poi categoria): si aspetta
+      // quello finale, che è l'unico con le parole e la categoria insieme
+      const corpo = await screen.findByText(/Nessuna ricetta in «Dolci e Desserts» con queste parole/);
+      expect(screen.getByRole("heading", { name: "Nessuna fra le più vicine" })).toBeInTheDocument();
+      expect(corpo.textContent).toMatch(
+        /Ho guardato solo le ricette più vicine a queste parole: senza parole, i filtri guardano tutto il ricettario\.$/
+      );
+    });
+
+    it("senza l'intestazione dice «Nessuna ricetta», senza la frase in più", async () => {
+      stubRoutedFetch(zero(false));
+      await cercaConCategoria();
+
+      expect(await screen.findByRole("heading", { name: "Nessuna ricetta" })).toBeInTheDocument();
+      expect(screen.queryByText(/Ho guardato solo/)).toBeNull();
+    });
+  });
+
   it("senza categorie nel ricettario il filtro non compare", async () => {
     stubRoutedFetch((path) => {
       if (path.includes("/recipes/categories")) return [[], 200];

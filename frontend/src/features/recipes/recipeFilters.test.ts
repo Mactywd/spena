@@ -96,7 +96,7 @@ describe("resultsLabel", () => {
     [42, false, "42 ricette"],
     [42, true, "almeno 42 ricette"],
     [1, true, "almeno 1 ricetta"],
-    [0, true, "Nessuna ricetta"],
+    [0, true, "Nessuna fra le più vicine"],
     [null, true, null],
   ];
   it.each(casi)("%s, lowerBound=%s → %s", (totale, lowerBound, atteso) => {

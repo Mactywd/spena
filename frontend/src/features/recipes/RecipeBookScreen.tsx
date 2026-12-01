@@ -69,6 +69,25 @@ function emptyMessage({
   maxMissing,
   category,
   ingredientNames,
+  lowerBound,
+}: {
+  query: string;
+  maxMissing: number | null;
+  category: string;
+  ingredientNames: string[];
+  lowerBound: boolean;
+}): string {
+  const base = emptyBase({ query, maxMissing, category, ingredientNames });
+  return lowerBound
+    ? `${base} Ho guardato solo le ricette più vicine a queste parole: senza parole, i filtri guardano tutto il ricettario.`
+    : base;
+}
+
+function emptyBase({
+  query,
+  maxMissing,
+  category,
+  ingredientNames,
 }: {
   query: string;
   maxMissing: number | null;
@@ -376,8 +395,9 @@ export function RecipeBookScreen() {
 
       {!isLoading && !searchFailed && recipes.length === 0 && (
         <EmptyState
-          title="Nessuna ricetta"
+          title={totalIsLowerBound ? "Nessuna fra le più vicine" : "Nessuna ricetta"}
           body={emptyMessage({
+            lowerBound: totalIsLowerBound,
             query: debouncedQuery,
             maxMissing,
             category,
