@@ -9,7 +9,13 @@ from dataclasses import dataclass
 
 import pytest
 
-from app.domain.suggestions import FOLD_FROM, FOLD_TO, fold_for_match, trim_suggestions
+from app.domain.suggestions import (
+    FOLD_FROM,
+    FOLD_TO,
+    fold_for_match,
+    matched_alias,
+    trim_suggestions,
+)
 
 
 @dataclass(frozen=True)
@@ -103,3 +109,25 @@ def test_le_due_stringhe_di_translate_sono_lunghe_uguali():
 )
 def test_fold_for_match(raw, expected):
     assert fold_for_match(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "query,name,aliases,expected",
+    [
+        pytest.param("sal", "ketchup", ["salsa ketchup"], "salsa ketchup", id="alias col testo"),
+        pytest.param("sal", "sale", ["sale fino"], None, id="il nome contiene il testo"),
+        pytest.param("burro", "olio di cocco", ["burro di cocco"], "burro di cocco",
+                     id="alias al posto del nome"),
+        pytest.param("ketchap", "ketchup", ["salsa ketchup"], None, id="un refuso non dice alias"),
+        pytest.param("pom", "pelati", ["passata di pomodoro", "pomodori pelati"],
+                     "pomodori pelati", id="vince chi comincia col testo"),
+        pytest.param("caffe", "caffè", ["caffe espresso"], None, id="il nome piegato lo contiene"),
+        pytest.param("pom", "pelati", ["passata di pomodoro", "pelati di pomodoro"],
+                     "pelati di pomodoro", id="a parità, il più corto"),
+        pytest.param("pom", "pelati", ["zuppa di pomodoro", "salsa di pomodoro"],
+                     "salsa di pomodoro", id="a parità di tutto, l'alfabetico"),
+        pytest.param("sal", "ketchup", [], None, id="senza alias"),
+    ],
+)
+def test_matched_alias(query, name, aliases, expected):
+    assert matched_alias(query, name, aliases) == expected

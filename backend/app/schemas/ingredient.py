@@ -16,6 +16,9 @@ class IngredientOut(BaseModel):
     # detto dal server e non calcolato dal client: la partizione dei reparti vive
     # in `kind_for_category`, e una seconda copia nel frontend si scollerebbe
     kind: str
+    # da quale alias arriva la riga, quando il nome non contiene il testo cercato: lo
+    # riempie solo `/ingredients/search`, le altre rotte lo lasciano `None`
+    matched_alias: str | None = None
 
 
 class IngredientCreate(BaseModel):
