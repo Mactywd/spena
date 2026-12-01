@@ -129,6 +129,10 @@ def test_fold_for_match(raw, expected):
         pytest.param("pom", "pelati", ["zuppa di pomodoro", "salsa di pomodoro"],
                      "salsa di pomodoro", id="a parità di tutto, l'alfabetico"),
         pytest.param("sal", "ketchup", [], None, id="senza alias"),
+        pytest.param("pom", "pelati", ["salsa di pomodoro", "pomodori pelati interi"],
+                     "pomodori pelati interi", id="comincia col testo anche se più lungo"),
+        pytest.param("sal", "ketchup", ["ketchup salato", "salsa ketchup rossa piccante"],
+                     "salsa ketchup rossa piccante", id="comincia col testo batte il più corto"),
     ],
 )
 def test_matched_alias(query, name, aliases, expected):

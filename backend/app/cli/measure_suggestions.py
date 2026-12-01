@@ -14,8 +14,8 @@ del campionamento. Le prove nascono dall'anagrafica stessa:
 - «due lettere»: il prefisso di due lettere di ogni nome, a parte, perché lì la
   somiglianza trigram non dice quasi niente;
 - «refusi»: tre refusi sul nome intero (se ha almeno 5 lettere) e tre sui suoi primi
-  sei caratteri (tolti gli spazi in coda: un nome come «aceto di mele» non finisce
-  con uno spazio) — una lettera che manca, due vicine scambiate, una sostituita;
+  sei caratteri (tolti gli spazi in coda ai refusi: «aceto » non deve finire con uno
+  spazio) — una lettera che manca, due vicine scambiate, una sostituita;
 - «testo lungo»: per ogni nome di almeno 4 lettere, il nome seguito da una parola di
   `LONGER_WORDS`;
 - «singolare/plurale»: per ogni nome di almeno 4 lettere che finisce per vocale,
@@ -124,9 +124,12 @@ def build_probes(catalog: list[CatalogEntry], rng: random.Random) -> list[Probe]
         if len(entry.name) >= 5:
             probes += [Probe("refusi", t, entry.id) for t in typos(entry.name, rng)]
         if len(entry.name) > 6:
-            # senza lo spazio in coda: «aceto » darebbe refusi che finiscono con uno spazio
-            head = entry.name[:6].rstrip()
-            probes += [Probe("refusi", t, entry.id) for t in typos(head, rng)]
+            # `typos` non tocca mai l'ultimo carattere: togliere lo spazio in coda ai
+            # refusi è esatto, e il generatore pesca come prima («aceto » darebbe
+            # altrimenti refusi che finiscono con uno spazio)
+            probes += [
+                Probe("refusi", t.rstrip(), entry.id) for t in typos(entry.name[:6], rng)
+            ]
     for entry in catalog:
         probes += [Probe("testo lungo", t, entry.id) for t in longer_texts(entry.name, rng)]
         probes += [Probe("singolare/plurale", t, entry.id) for t in number_variants(entry.name)]

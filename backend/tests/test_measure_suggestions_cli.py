@@ -122,6 +122,20 @@ def test_i_refusi_non_finiscono_con_uno_spazio():
     assert not any(t.endswith(" ") for t in refusi)
 
 
+def test_le_prove_dopo_un_nome_con_lo_spazio_non_cambiano():
+    catalog = [
+        CatalogEntry(uuid.uuid4(), n, ()) for n in ("aceto di mele", "pomodoro", "zucchine")
+    ]
+    probes = build_probes(catalog, random.Random(SEED))
+    # i refusi che dava il codice di prima, con lo spazio in coda tolto
+    assert [p.text for p in probes if p.family == "refusi"] == [
+        "aceto dimele", "acteo di mele", "aceto di meme",
+        "aceo", "aceot", "acvto",
+        "poodoro", "pomodroo", "pomodouo", "pmodo", "pmoodo", "phmodo",
+        "zcchine", "zcuchine", "zucchiie", "zucci", "zuchci", "zuccoi",
+    ]
+
+
 def test_singolare_e_plurale():
     assert number_variants("oliva") == ["olive"]
     assert number_variants("gelati") == ["gelato"]

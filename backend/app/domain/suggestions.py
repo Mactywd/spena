@@ -53,7 +53,7 @@ def matched_alias(query: str, name: str, aliases: Iterable[str]) -> str | None:
     if word in f" {fold_for_match(name)}":
         return None
     containing = [
-        (not folded.startswith(word.lstrip()), len(alias), alias)
+        (not folded.startswith(word), len(alias), alias)
         for alias in aliases
         if word in (folded := f" {fold_for_match(alias)}")
     ]
