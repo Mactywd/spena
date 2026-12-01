@@ -27,7 +27,7 @@ export type IngredientNutrition = {
   citation: string;
   /** Lo dice il server: una scelta dell'AI il cui gruppo non è del reparto. Il frontend
    * non lo ricalcola. */
-  to_check?: boolean;
+  to_check: boolean;
 };
 
 /** Il gruppo CIQUAL come si legge: il file ha gli a capo dentro i nomi. */

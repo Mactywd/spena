@@ -11,7 +11,7 @@ import type { IngredientDetail } from "../../domain/types";
 
 const CITAZIONE = "Anses. 2025. Table de composition nutritionnelle des aliments Ciqual";
 const DA_DECIDERE: IngredientNutrition = {
-  state: "undecided", decided_by: null, food: null, nutrients: [], weights: [], source: "CIQUAL 2025", citation: CITAZIONE,
+  state: "undecided", decided_by: null, to_check: false, food: null, nutrients: [], weights: [], source: "CIQUAL 2025", citation: CITAZIONE,
 };
 const TROVATI: CiqualFood[] = [
   { code: "90001", name_fr: "Tomate, crue", group_fr: "légumes" },
@@ -20,6 +20,7 @@ const TROVATI: CiqualFood[] = [
 const POMODORO: IngredientNutrition = {
   state: "food",
   decided_by: "ai",
+  to_check: false,
   food: TROVATI[0],
   nutrients: [
     { key: "kcal", label: "Energia", unit: "kcal", main: true, value: 18 },

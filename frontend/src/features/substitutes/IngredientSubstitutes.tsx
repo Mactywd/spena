@@ -168,7 +168,7 @@ export function ContextCard({
         {failure && (
           <Alert tone="degraded" className="mt-2">{`${failure} Scrivila tu, o riprova fra poco.`}</Alert>
         )}
-        {ask.isError && <Alert className="pt-2">Non sono riuscito a chiedere all'AI. Riprova.</Alert>}
+        {ask.isError && <Alert className="mt-2">Non sono riuscito a chiedere all'AI. Riprova.</Alert>}
       </>
     );
   } else {

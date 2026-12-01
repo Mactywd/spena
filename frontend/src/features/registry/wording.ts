@@ -33,6 +33,11 @@ function listed(parts: Part[]): string {
   return parts.map((part) => `${part.n} ${part.n === 1 ? part.one : part.many}`).join(", ");
 }
 
+/** «a, b e c»: l'elenco all'italiana. */
+function joinItalian(items: string[]): string {
+  return items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} e ${items[items.length - 1]}`;
+}
+
 /** Le voci attive del perdente che la fusione toglie, perché il vincitore era già in
  * lista: dirlo, altrimenti una voce sparisce dalla lista senza che nessuno l'abbia
  * tolta. `done` sceglie il tempo del verbo, anteprima o esito. */
@@ -56,8 +61,7 @@ export function inheritedText(counts: MergeCounts, done: boolean): string {
     things.push(counts.inherited_weights === 1 ? "1 peso" : `${counts.inherited_weights} pesi`);
   }
   if (things.length === 0) return "";
-  const list =
-    things.length === 1 ? things[0] : `${things.slice(0, -1).join(", ")} e ${things[things.length - 1]}`;
+  const list = joinItalian(things);
   return `«${counts.winner_name}» ${done ? "ha preso" : "prende"} da «${counts.loser_name}» ${list}.`;
 }
 

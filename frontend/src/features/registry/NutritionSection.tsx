@@ -23,7 +23,7 @@ import { REVIEW_KEY } from "./reviewApi";
  * Legge la sua rotta, non la scheda: così la scheda non cambia forma (spec §4.17). Una
  * lettura fallita non è un avviso (`role="alert"`) e il suo pulsante non si chiama
  * «Riprova»: la scheda ha già i suoi, e due con lo stesso nome non si distinguerebbero. */
-export function NutritionSection({ ingredientId, category }: { ingredientId: string; category?: string }) {
+export function NutritionSection({ ingredientId, category }: { ingredientId: string; category: string }) {
   const queryClient = useQueryClient();
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: nutritionKey(ingredientId),
@@ -132,7 +132,7 @@ function Decision({
   onForget: () => void;
   forgetting: boolean;
   forgetFailed: boolean;
-  category?: string;
+  category: string;
   onConfirm: (code: string) => void;
   confirming: boolean;
   confirmFailed: boolean;
@@ -172,7 +172,7 @@ function Decision({
       {food && data.to_check && groupText(food.group_fr) && (
         <div className="flex flex-col items-start gap-2">
           <p className="text-sm text-low">
-            {`Da controllare: l'AI ha scelto un alimento di «${groupText(food.group_fr)}», che non è del reparto «${category ?? ""}».`}
+            {`Da controllare: l'AI ha scelto un alimento di «${groupText(food.group_fr)}», che non è del reparto «${category}».`}
           </p>
           <Button variant="secondary" busy={confirming} onClick={() => onConfirm(food.code)}>
             Va bene così
