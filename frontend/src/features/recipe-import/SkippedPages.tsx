@@ -55,7 +55,7 @@ function SkippedPageRow({
               <Link
                 key={term.id}
                 to={`/ricette/importa?termine=${encodeURIComponent(term.id)}`}
-                className={`${buttonClasses("ghost")} whitespace-nowrap`}
+                className={`${buttonClasses("ghost")} min-w-0 max-w-full py-1 text-left [overflow-wrap:anywhere]`}
               >
                 {`Annulla «${term.name}»`}
               </Link>
