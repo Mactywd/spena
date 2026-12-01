@@ -7,7 +7,7 @@ import { IngredientChooser } from "./IngredientChooser";
 import type { Ingredient } from "../../domain/types";
 
 const CECI_NERI: Ingredient = {
-  id: "i4", name: "ceci neri", display_name: "ceci neri", category: "legumi", kind: "food",
+  id: "i4", name: "ceci neri", display_name: "ceci neri", category: "legumi", kind: "food", matched_alias: null,
 };
 
 /** Un fetch che risponde in base a percorso e metodo. */

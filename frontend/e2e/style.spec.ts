@@ -1526,6 +1526,7 @@ test("i suggerimenti sotto la barra della lista scorrono nel loro elenco, dentro
     display_name: `Prova suggerimento ${i + 1}`,
     category: "altro",
     kind: "food" as const,
+    matched_alias: null,
   })) satisfies Ingredient[];
   await page.route("**/api/v1/ingredients/search?**", (route) =>
     route.fulfill({ json: suggerimenti })

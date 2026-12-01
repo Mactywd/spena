@@ -36,6 +36,8 @@ export function OptionList({
     >
       {options.map((ingredient) => {
         const categoryId = `${baseId}-${ingredient.id}`;
+        const aliasId = `${categoryId}-alias`;
+        const alias = ingredient.matched_alias;
         return (
           <button
             key={ingredient.id}
@@ -43,7 +45,7 @@ export function OptionList({
             role="option"
             aria-selected={false}
             aria-label={ingredient.display_name}
-            aria-describedby={categoryId}
+            aria-describedby={alias ? `${aliasId} ${categoryId}` : categoryId}
             // `aria-disabled` e non `disabled`: un'opzione che si spegne col fuoco
             // addosso lo perdeva (pulizie del 2026-10-13); il tocco si ignora qui
             aria-disabled={disabled || undefined}
@@ -52,7 +54,16 @@ export function OptionList({
             }}
             className="flex min-h-12 w-full items-baseline gap-3 px-3 py-2.5 text-left text-sm aria-disabled:text-ink-faint"
           >
-            <span className="truncate">{ingredient.display_name}</span>
+            {/* l'alias si dice solo quando il server lo manda: il nome da solo non
+                spiega perché la riga è qui. Troncato, per non allargare la pagina */}
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate">{ingredient.display_name}</span>
+              {alias && (
+                <span id={aliasId} className="truncate text-xs text-ink-soft">
+                  {`da «${alias}»`}
+                </span>
+              )}
+            </span>
             {/* la categoria serve a distinguere due omonimi, non a essere letta
                 sempre: in fondo alla riga, e per chi ascolta è una descrizione, non
                 un pezzo del nome */}

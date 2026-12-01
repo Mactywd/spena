@@ -9,7 +9,7 @@ import { INGREDIENT_EMOJI } from "../../domain/emoji";
 import type { Ingredient, IngredientDetail, MergeCounts } from "../../domain/types";
 
 const POMODORI: IngredientDetail = {
-  id: "i-pomodori", name: "pomodori", display_name: "Pomodori", category: "verdura", kind: "food",
+  id: "i-pomodori", name: "pomodori", display_name: "Pomodori", category: "verdura", kind: "food", matched_alias: null,
   emoji: null,
   aliases: [
     { id: "a-pelati", alias: "pomodori pelati", source: "import", decided_in_queue: true, term_id: "t-pelati" },
@@ -19,13 +19,13 @@ const POMODORI: IngredientDetail = {
   usage: { recipes: 42, pantry: 1, shopping: 1 },
 };
 const POMODORO: Ingredient = {
-  id: "i-pomodoro", name: "pomodoro", display_name: "Pomodoro", category: "verdura", kind: "food",
+  id: "i-pomodoro", name: "pomodoro", display_name: "Pomodoro", category: "verdura", kind: "food", matched_alias: null,
 };
 const POMODORO_SCHEDA: IngredientDetail = {
   ...POMODORO, emoji: null, aliases: [], products: [], usage: { recipes: 3, pantry: 1, shopping: 0 },
 };
 const DETERSIVO: Ingredient = {
-  id: "i-detersivo", name: "detersivo", display_name: "Detersivo", category: "casa", kind: "non_food",
+  id: "i-detersivo", name: "detersivo", display_name: "Detersivo", category: "casa", kind: "non_food", matched_alias: null,
 };
 const ANTEPRIMA: MergeCounts = {
   dry_run: true, loser_name: "pomodori", winner_id: "i-pomodoro", winner_name: "pomodoro",

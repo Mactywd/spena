@@ -7,13 +7,13 @@ import { DirectEntry, type EntryDoor } from "./DirectEntry";
 import type { Ingredient, PantryItem, Product } from "../../domain/types";
 
 const YOGURT: Ingredient = {
-  id: "i1", name: "yogurt greco", display_name: "Yogurt greco", category: "latticini", kind: "food",
+  id: "i1", name: "yogurt greco", display_name: "Yogurt greco", category: "latticini", kind: "food", matched_alias: null,
 };
 const LENTICCHIE: Ingredient = {
-  id: "i3", name: "lenticchie", display_name: "Lenticchie", category: "legumi", kind: "food",
+  id: "i3", name: "lenticchie", display_name: "Lenticchie", category: "legumi", kind: "food", matched_alias: null,
 };
 const CECI_NERI: Ingredient = {
-  id: "i9", name: "ceci neri", display_name: "ceci neri", category: "altro", kind: "food",
+  id: "i9", name: "ceci neri", display_name: "ceci neri", category: "altro", kind: "food", matched_alias: null,
 };
 const FAGE: Product = {
   id: "p1", ingredient_id: "i1", ingredient_name: "yogurt greco", name: "Total 0%", brand: "Fage",

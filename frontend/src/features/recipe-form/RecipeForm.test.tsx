@@ -551,7 +551,7 @@ describe("la nota della riga (piano 20)", () => {
 describe("il passo del nome dice un non alimentare dell'anagrafica (piano 20)", () => {
   const DETERSIVO: Ingredient = {
     id: "i-det", name: "detersivo per i piatti", display_name: "Detersivo per i piatti",
-    category: "casa", kind: "non_food",
+    category: "casa", kind: "non_food", matched_alias: null,
   };
 
   /** `GET /ingredients/match` risponde con `risposta(nome)`; ogni altra chiamata con `[]`. */

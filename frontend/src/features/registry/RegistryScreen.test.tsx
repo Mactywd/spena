@@ -8,7 +8,7 @@ import { RegistryScreen } from "./RegistryScreen";
 import type { Ingredient, Product } from "../../domain/types";
 
 const BURRO: Ingredient = {
-  id: "i-burro", name: "burro", display_name: "Burro", category: "latticini", kind: "food",
+  id: "i-burro", name: "burro", display_name: "Burro", category: "latticini", kind: "food", matched_alias: null,
 };
 const REGGIANO: Product = {
   id: "p-reggiano", ingredient_id: "i-burro", ingredient_name: "burro",
@@ -49,6 +49,21 @@ describe("RegistryScreen", () => {
     expect(screen.getByRole("heading", { name: "Anagrafica" })).toBeInTheDocument();
     expect(screen.getByText(/anche quel che in dispensa non c'è/)).toBeInTheDocument();
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("la riga arrivata da un alias dice da quale", async () => {
+    const KETCHUP = {
+      id: "i-ketchup", name: "ketchup", display_name: "Ketchup", category: "salse", kind: "food",
+      matched_alias: "salsa ketchup",
+    };
+    stubRoutedFetch((path) =>
+      path.includes("/ingredients/search") ? [[KETCHUP, BURRO], 200] : [[], 200]
+    );
+    renderScreen();
+    await userEvent.type(screen.getByLabelText("Cerca un ingrediente o un prodotto"), "sal");
+    const riga = await screen.findByRole("link", { name: /Ketchup/ });
+    expect(riga).toHaveTextContent("da «salsa ketchup»");
+    expect(screen.getByRole("link", { name: /Burro/ })).not.toHaveTextContent("da «");
   });
 
   it("chiede l'elenco intero: l'Anagrafica serve a trovare i quasi-doppioni", async () => {
