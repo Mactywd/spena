@@ -6,12 +6,22 @@ passano dalle rotte che esistono già, sulla scheda dell'ingrediente.
 """
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.core.security import require_session
+from app.db.models.ingredient import Ingredient
+from app.db.models.nutrition import CiqualFood, IngredientNutrition, NutritionDecider
+from app.domain.ciqual_check import food_fits_category
 from app.repositories.substitutions import ai_voices_to_review, visible_options
-from app.schemas.review import ReviewCountsOut, ReviewSubstitutesOut, ReviewVoiceOut
+from app.schemas.nutrition import CiqualFoodOut
+from app.schemas.review import (
+    ReviewCountsOut,
+    ReviewFoodOut,
+    ReviewSubstitutesOut,
+    ReviewVoiceOut,
+)
 from app.schemas.substitution import SubstituteOut
 
 router = APIRouter(
@@ -19,11 +29,35 @@ router = APIRouter(
 )
 
 
+async def _foods_to_check(session: AsyncSession) -> list[ReviewFoodOut]:
+    """Le scelte dell'AI con un codice il cui gruppo non sta nel reparto, per nome.
+
+    Una query e il filtro in Python: la regola sta in un posto solo, `food_fits_category`.
+    """
+    rows = await session.execute(
+        select(Ingredient.id, Ingredient.name, Ingredient.category, CiqualFood)
+        .join(IngredientNutrition, IngredientNutrition.ingredient_id == Ingredient.id)
+        .join(CiqualFood, CiqualFood.code == IngredientNutrition.ciqual_code)
+        .where(IngredientNutrition.decided_by == NutritionDecider.AI)
+        .order_by(Ingredient.name, Ingredient.id)
+    )
+    return [
+        ReviewFoodOut(
+            ingredient_id=ingredient_id,
+            ingredient_name=name,
+            category=category,
+            food=CiqualFoodOut.model_validate(food),
+        )
+        for ingredient_id, name, category, food in rows
+        if food_fits_category(category, food.group_fr) is False
+    ]
+
+
 @router.get("/counts", response_model=ReviewCountsOut)
 async def counts(session: AsyncSession = Depends(get_session)) -> ReviewCountsOut:
     # il totale delle voci è lo stesso insieme dell'elenco; una riga sola basta a leggerlo
     total, _ = await ai_voices_to_review(session, 0, 0)
-    return ReviewCountsOut(substitutes=total, foods=0)
+    return ReviewCountsOut(substitutes=total, foods=len(await _foods_to_check(session)))
 
 
 @router.get("/substitutes", response_model=ReviewSubstitutesOut)
@@ -56,3 +90,9 @@ async def substitutes(
             for voice in voices
         ],
     )
+
+
+@router.get("/foods", response_model=list[ReviewFoodOut])
+async def foods(session: AsyncSession = Depends(get_session)) -> list[ReviewFoodOut]:
+    # l'elenco intero: sono decine, non migliaia
+    return await _foods_to_check(session)

@@ -4,6 +4,9 @@ import pytest_asyncio
 
 from app.db.models.ingredient import Ingredient, IngredientCategory
 from app.db.models.recipe import RecipeSource
+from app.domain.ciqual import CiqualRow
+from app.repositories.ciqual import upsert_foods
+from app.services.ingredient_nutrition import apply_ai_choice
 from app.db.models.substitution import IngredientSubstitution, SubstitutionOption
 from app.domain.substitutions import SubstitutionContext, SubstitutionVerdict
 from app.repositories import substitutions as repo
@@ -112,3 +115,44 @@ async def test_le_voci_si_leggono_a_pagine(db_session, logged_client):
     assert seconda["total"] == 55 and len(seconda["voices"]) == 5
     assert prima["voices"][0]["ingredient_name"] == "voce 00"  # a parità, per nome
     assert (await logged_client.get("/api/v1/review/substitutes?limit=51")).status_code == 422
+
+
+async def test_gli_alimenti_da_controllare(db_session, logged_client):
+    await upsert_foods(
+        db_session,
+        [
+            CiqualRow("90001", "Tomate, crue", "légumes", {}),
+            CiqualRow("90002", "Boeuf, cru", "viandes crues", {}),
+        ],
+    )
+    # due scelte dell'AI fuori reparto e una dentro; l'ordine è per nome dell'ingrediente
+    zucchina = await _ingrediente(db_session, "zucchina", IngredientCategory.VERDURA)
+    pollo = await _ingrediente(db_session, "pollo", IngredientCategory.PESCE)
+    manzo = await _ingrediente(db_session, "manzo", IngredientCategory.PESCE)
+    senza_gruppo = await _ingrediente(db_session, "sale", IngredientCategory.ALTRO)
+    for voce, codice in ((zucchina, "90001"), (pollo, "90001"), (manzo, "90002"), (senza_gruppo, "90001")):
+        await apply_ai_choice(db_session, voce.id, codice)
+    await db_session.commit()
+
+    risposta = await logged_client.get("/api/v1/review/foods")
+
+    assert risposta.status_code == 200
+    assert risposta.json() == [
+        {
+            "ingredient_id": str(manzo.id), "ingredient_name": "manzo", "category": "pesce",
+            "food": {"code": "90002", "name_fr": "Boeuf, cru", "group_fr": "viandes crues"},
+        },
+        {
+            "ingredient_id": str(pollo.id), "ingredient_name": "pollo", "category": "pesce",
+            "food": {"code": "90001", "name_fr": "Tomate, crue", "group_fr": "légumes"},
+        },
+    ]
+    assert (await logged_client.get("/api/v1/review/counts")).json()["foods"] == 2
+
+    # la stessa scelta fatta a mano esce dall'elenco
+    await logged_client.put(
+        f"/api/v1/ingredients/{pollo.id}/nutrition", json={"ciqual_code": "90001"}
+    )
+    elenco = (await logged_client.get("/api/v1/review/foods")).json()
+    assert [voce["ingredient_name"] for voce in elenco] == ["manzo"]
+    assert (await logged_client.get("/api/v1/review/counts")).json()["foods"] == 1

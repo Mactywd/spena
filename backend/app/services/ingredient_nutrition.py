@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.ingredient import Ingredient
 from app.db.models.nutrition import CiqualFood, IngredientNutrition, NutritionDecider
+from app.domain.ciqual_check import food_fits_category
 from app.domain.rules import IngredientKind
 from app.repositories.ciqual import get_food
 
@@ -51,6 +52,8 @@ class NutritionView:
     state: NutritionState
     decided_by: str | None = None
     food: CiqualFood | None = None
+    # una scelta dell'AI il cui gruppo CIQUAL non sta nel reparto (`domain/ciqual_check.py`)
+    to_check: bool = False
 
 
 async def _ingredient(session: AsyncSession, ingredient_id: uuid.UUID) -> Ingredient:
@@ -77,7 +80,13 @@ async def nutrition_of(session: AsyncSession, ingredient_id: uuid.UUID) -> Nutri
         return NutritionView(NutritionState.UNDECIDED)
     if row.ciqual_code is None:
         return NutritionView(NutritionState.NONE, row.decided_by)
-    return NutritionView(NutritionState.FOOD, row.decided_by, await get_food(session, row.ciqual_code))
+    food = await get_food(session, row.ciqual_code)
+    to_check = (
+        row.decided_by == NutritionDecider.AI
+        and food is not None
+        and food_fits_category(ingredient.category, food.group_fr) is False
+    )
+    return NutritionView(NutritionState.FOOD, row.decided_by, food, to_check)
 
 
 async def choose_food(

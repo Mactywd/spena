@@ -54,6 +54,8 @@ class IngredientNutritionOut(BaseModel):
     state: Literal["undecided", "none", "food", "non_food"]
     decided_by: Literal["ai", "human"] | None
     food: CiqualFoodOut | None
+    # solo una scelta dell'AI il cui gruppo CIQUAL non sta nel reparto: lo dice il server
+    to_check: bool = False
     # per 100 g di parte edibile; vuoto se non c'è un alimento
     nutrients: list[NutrientValueOut]
     # i pesi delle sue coppie ingrediente × unità (fetta 2); vuoto per un non alimentare
