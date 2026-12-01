@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -9,6 +9,7 @@ import { ActionBar } from "../../components/ui/ActionBar";
 import { IconBarcode, IconCalendarEvent, IconPlus, IconSearch, IconX } from "../../components/ui/icons";
 import { useNotice } from "../../components/ui/noticeContext";
 import { DirectEntry, type EntryDoor } from "./DirectEntry";
+import { entryBody, entryLabel, type EntryChoice } from "./entryView";
 import { PantryRow } from "./PantryRow";
 import {
   attentionCounts,
@@ -27,7 +28,7 @@ import {
 import { useCollapsedSections } from "./collapsedSections";
 import { loadWorld, saveWorld } from "./pantryWorld";
 import { WorldSelector } from "./WorldSelector";
-import { fetchPantry, patchPantryItem, restockPantryItem } from "./api";
+import { addPantryItem, fetchPantry, patchPantryItem, restockPantryItem } from "./api";
 import { fetchShoppingList } from "../shopping-list/api";
 import { ShoppingEntryCard } from "../shopping-list/ShoppingEntryCard";
 import type { PantryItem, PantryStatus } from "../../domain/types";
@@ -251,6 +252,30 @@ export function PantryScreen() {
     });
   }
 
+  // `afterEntry` di adesso, non di quando il pannello era aperto: un «Riprova» toccato più
+  // tardi deve usare lo stato di quel momento
+  const afterEntryRef = useRef(afterEntry);
+  useEffect(() => {
+    afterEntryRef.current = afterEntry;
+  });
+
+  // Un ingresso fallito a pannello chiuso: la scheda non c'è più, lo dice un avviso. Come
+  // `undoEntry` è una chiamata col client dell'app e non una `useMutation`: l'avviso è
+  // dell'app e si tocca anche altrove
+  function lostEntry(choice: EntryChoice, expiresOn: string | null) {
+    notice({
+      text: `Non sono riuscito a mettere ${entryLabel(choice)} in dispensa.`,
+      action: { label: "Riprova", onClick: () => retryEntry(choice, expiresOn) },
+    });
+  }
+
+  function retryEntry(choice: EntryChoice, expiresOn: string | null) {
+    addPantryItem(entryBody(choice, expiresOn)).then(
+      (created) => afterEntryRef.current(created, entryLabel(choice)),
+      () => lostEntry(choice, expiresOn)
+    );
+  }
+
   // il rientro in lista tocca la lista, non la dispensa: si invalida quella chiave,
   // altrimenti tornando in Lista il numero della scheda d'ingresso resta vecchio
   const restock = useMutation({
@@ -339,6 +364,7 @@ export function PantryScreen() {
             door={entry.door}
             onEntered={afterEntry}
             onClose={closeEntry}
+            onLost={lostEntry}
             undoneItemIds={undoneEntryIds}
           />
         )}

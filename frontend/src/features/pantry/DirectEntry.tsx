@@ -1,8 +1,8 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { EntryCard } from "./EntryCard";
 import { addPantryItem } from "./api";
-import { entryLabel, entryTitle, type EntryChoice } from "./entryView";
+import { entryBody, entryLabel, entryTitle, type EntryChoice } from "./entryView";
 import { Button } from "../../components/ui/Button";
 import { IconX } from "../../components/ui/icons";
 import { IngredientChooser } from "../stocking/IngredientChooser";
@@ -42,6 +42,7 @@ export function DirectEntry({
   door,
   onEntered,
   onClose,
+  onLost,
   undoneItemIds,
 }: {
   door: EntryDoor;
@@ -49,6 +50,9 @@ export function DirectEntry({
   undoneItemIds: ReadonlySet<string>;
   onEntered: (created: PantryItem, label: string) => void;
   onClose: () => void;
+  /** Una scrittura fallita quando il pannello non c'era più: la scheda che l'avrebbe detto
+   * è sparita, e lo dice chi ospita (l'avviso con «Riprova»). */
+  onLost: (choice: EntryChoice, expiresOn: string | null) => void;
 }) {
   const serial = useRef(0);
   const [stage, setStage] = useState<Stage>(() =>
@@ -66,18 +70,25 @@ export function DirectEntry({
     null
   );
 
+  // vero finché il pannello è a video: l'`onError` qui sotto arriva anche dopo, a
+  // componente smontato, e allora la scheda che direbbe l'errore non c'è più
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
   const add = useMutation({
     mutationFn: ({ choice, expiresOn }: { choice: EntryChoice; expiresOn: string | null }) =>
-      addPantryItem({
-        ingredientId: choice.ingredient.id,
-        productId: choice.product?.id ?? null,
-        expiresOn,
-        // solo un prodotto scelto a catalogo dopo un codice letto lo porta (S8)
-        barcode: (choice.product && choice.barcode) || null,
-      }),
+      addPantryItem(entryBody(choice, expiresOn)),
     // nelle opzioni e non in `mutate`: la voce è in dispensa anche se il pannello si è
     // chiuso nel frattempo, e la Dispensa deve saperlo (la riga, l'avviso con «Annulla»)
     onSuccess: (created, { choice }) => onEntered(created, entryLabel(choice)),
+    onError: (_error, { choice, expiresOn }) => {
+      if (!shown.current) onLost(choice, expiresOn);
+    },
   });
 
   function next(): number {

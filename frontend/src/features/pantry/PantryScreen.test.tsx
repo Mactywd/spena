@@ -235,6 +235,45 @@ describe("PantryScreen", () => {
     ).toBeNull();
   });
 
+  it("un ingresso fallito a pannello chiuso lo dice l'avviso, e «Riprova» lo rimette", async () => {
+    const created = { ...ITEMS[2], id: "p9" };
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let posts = 0;
+    const spy = vi.fn((url: unknown, init?: RequestInit) => {
+      const path = String(url);
+      if (init?.method === "POST") {
+        posts += 1;
+        if (posts === 1) {
+          return gate.then(() => new Response(JSON.stringify({ detail: "no" }), { status: 500 }));
+        }
+        return Promise.resolve(new Response(JSON.stringify(created), { status: 201 }));
+      }
+      const body = path.includes("/shopping-list") ? [] : path.includes("/ingredients") ? [MELA] : ITEMS;
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    });
+    vi.stubGlobal("fetch", spy);
+    renderScreen();
+    await screen.findByText("Total 0%");
+    fireEvent.change(screen.getByLabelText("Cerca o aggiungi in dispensa"), { target: { value: "mel" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aggiungi in dispensa" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Mela" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Metti in dispensa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chiudi l'aggiunta" }));
+    release();
+    expect(await screen.findByText("Non sono riuscito a mettere Mela in dispensa.")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Riprova" }));
+    expect(await screen.findByText("In dispensa: Mela")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Annulla" })).toBeDefined();
+    const bodies = spy.mock.calls
+      .filter(([, init]) => init?.method === "POST")
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toEqual(bodies[0]);
+  });
+
   it("un'aggiunta rifiutata lo dice nella scheda dell'aggiunta, che resta aperta", async () => {
     stubRoutedFetch((path, init) => {
       if (path.includes("/shopping-list")) return [[], 200];

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -66,7 +67,7 @@ function renderEntry(door: EntryDoor, undoneItemIds: ReadonlySet<string> = new S
   const client = createTestQueryClient();
   const tree = (undone: ReadonlySet<string>) => (
     <QueryClientProvider client={client}>
-      <DirectEntry door={door} onEntered={onEntered} onClose={onClose} undoneItemIds={undone} />
+      <DirectEntry door={door} onEntered={onEntered} onClose={onClose} onLost={vi.fn()} undoneItemIds={undone} />
     </QueryClientProvider>
   );
   const { rerender } = render(tree(undoneItemIds));
@@ -294,5 +295,81 @@ describe("DirectEntry, «Scansiona»", () => {
     expect(onClose).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Annulla" }));
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe("DirectEntry, un errore a pannello chiuso", () => {
+  /** Un POST /pantry che resta in sospeso finché non si chiama `settle`. */
+  function stubPendingPost() {
+    let settle: (status: number) => void = () => {};
+    const pending = new Promise<number>((resolve) => {
+      settle = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: unknown, init?: RequestInit) => {
+        const path = String(url);
+        if (path.endsWith("/pantry") && init?.method === "POST") {
+          return pending.then((status) => new Response(JSON.stringify(status < 300 ? CREATED : { detail: "no" }), { status }));
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify(path.includes("/ingredients/search") ? [YOGURT] : []), { status: 200 })
+        );
+      })
+    );
+    return (status: number) => settle(status);
+  }
+
+  /** Un contenitore che smonta `DirectEntry` quando arriva `onClose`, come la Dispensa. */
+  function Host({ onLost }: { onLost: (...args: unknown[]) => void }) {
+    const [open, setOpen] = useState(true);
+    return open ? (
+      <DirectEntry
+        door={{ kind: "plus", text: "yog" }}
+        onEntered={vi.fn()}
+        onClose={() => setOpen(false)}
+        onLost={onLost}
+        undoneItemIds={new Set()}
+      />
+    ) : null;
+  }
+
+  async function startEntry() {
+    await userEvent.click(await screen.findByRole("option", { name: "Yogurt greco" }));
+    await userEvent.click(screen.getByRole("button", { name: "+ scadenza per Yogurt greco" }));
+    fireEvent.change(screen.getByLabelText("Scadenza di Yogurt greco"), {
+      target: { value: "2026-10-20" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Metti in dispensa" }));
+  }
+
+  it("chiuso il pannello mentre entra, un errore lo passa a chi ospita", async () => {
+    const settle = stubPendingPost();
+    const onLost = vi.fn();
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Host onLost={onLost} />
+      </QueryClientProvider>
+    );
+    await startEntry();
+    await userEvent.click(screen.getByRole("button", { name: "Chiudi l'aggiunta" }));
+    expect(screen.queryByRole("button", { name: "Metti in dispensa" })).toBeNull();
+    settle(500);
+    await vi.waitFor(() => expect(onLost).toHaveBeenCalledTimes(1));
+    expect(onLost).toHaveBeenCalledWith({ ingredient: expect.objectContaining({ id: "i1" }), product: null }, "2026-10-20");
+  });
+
+  it("a pannello aperto l'errore lo dice la scheda", async () => {
+    const settle = stubPendingPost();
+    const onLost = vi.fn();
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Host onLost={onLost} />
+      </QueryClientProvider>
+    );
+    await startEntry();
+    settle(500);
+    expect(await screen.findByText("Non sono riuscito ad aggiungere la voce in dispensa. Riprova.")).toBeDefined();
+    expect(onLost).not.toHaveBeenCalled();
   });
 });
