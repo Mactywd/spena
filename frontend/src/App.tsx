@@ -13,6 +13,7 @@ import { NotFoundScreen } from "./features/not-found/NotFoundScreen";
 import { IngredientScreen } from "./features/registry/IngredientScreen";
 import { ProductScreen } from "./features/registry/ProductScreen";
 import { RegistryScreen } from "./features/registry/RegistryScreen";
+import { ReviewScreen } from "./features/registry/ReviewScreen";
 import { ChangeCardScreen } from "./features/change-cards/ChangeCardScreen";
 import { PlanningScreen } from "./features/planning/PlanningScreen";
 import { MealRecipeNewScreen } from "./features/meals/MealRecipeNewScreen";
@@ -78,6 +79,7 @@ export default function App() {
               <Route path="/pasti/:id/ricetta/nuova" element={<MealRecipeNewScreen />} />
               <Route path="/pasti/:id/ricetta/scegli" element={<MealRecipePickScreen />} />
               <Route path="/anagrafica" element={<RegistryScreen />} />
+              <Route path="/anagrafica/sostituti" element={<ReviewScreen />} />
               <Route path="/anagrafica/ingrediente/:id" element={<IngredientScreen />} />
               <Route path="/anagrafica/prodotto/:id" element={<ProductScreen />} />
               <Route path="/utensili" element={<UtensilsScreen />} />

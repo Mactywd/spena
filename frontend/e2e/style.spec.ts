@@ -966,6 +966,7 @@ const SCHERMATE = [
   "/pasti",
   "/pasti/pianifica",
   "/anagrafica",
+  "/anagrafica/sostituti",
   "/utensili",
   "/attivita",
   "/attivita/collega",

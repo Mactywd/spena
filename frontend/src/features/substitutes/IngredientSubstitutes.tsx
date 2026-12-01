@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
@@ -79,20 +80,25 @@ export function IngredientSubstitutes({
   );
 }
 
-/** Una scheda per contesto: riusata dalla pagina dei sostituti da rivedere. */
+/** Una scheda per contesto: riusata dalla pagina dei sostituti da rivedere, che passa
+ * `titleLink` per aprire il titolo col nome dell'ingrediente, come link alla sua scheda. */
 export function ContextCard({
   ingredientId,
   ingredientName,
   item,
   onSaved,
+  titleLink,
 }: {
   ingredientId: string;
   ingredientName: string;
   item: ContextSubstitution;
   onSaved: (data: IngredientSubstitutions) => void;
+  titleLink?: { to: string; label: string };
 }) {
   const [editing, setEditing] = useState(false);
+  // sulla pagina dei sostituti da rivedere le schede sono tante: ogni pulsante dice di chi è
   const where = contextIn(item.context);
+  const named = titleLink ? `${where}, ${titleLink.label}` : where;
   // «Va bene così» rimanda la risposta com'è: il server la scrive scelta a mano
   const confirm = useMutation({
     mutationFn: (verdict: SubstitutionVerdict) =>
@@ -149,13 +155,13 @@ export function ContextCard({
         <p className="pt-1 text-sm text-ink-soft">Nessun suggerimento ancora.</p>
         <div className="flex flex-wrap gap-2 pt-2">
           <Button
-            accessibleName={`Chiedi all'AI: ${where}`}
+            accessibleName={`Chiedi all'AI: ${named}`}
             busy={ask.isPending}
             onClick={() => ask.mutate()}
           >
             Chiedi all'AI
           </Button>
-          <Button ref={actionRef} accessibleName={`Scrivi tu: ${where}`} onClick={() => setEditing(true)}>
+          <Button ref={actionRef} accessibleName={`Scrivi tu: ${named}`} onClick={() => setEditing(true)}>
             Scrivi tu
           </Button>
         </div>
@@ -182,7 +188,7 @@ export function ContextCard({
         <div className="flex flex-wrap gap-2 pt-2">
           {item.decided_by === "ai" && (
             <Button
-              accessibleName={`Va bene così: ${where}`}
+              accessibleName={`Va bene così: ${named}`}
               busy={confirm.isPending}
               onClick={() => confirm.mutate(verdict)}
             >
@@ -191,7 +197,7 @@ export function ContextCard({
           )}
           <Button
             ref={actionRef}
-            accessibleName={`Correggi: ${where}`}
+            accessibleName={`Correggi: ${named}`}
             onClick={() => {
               // l'errore di un «Va bene così» fallito non deve sopravvivere alla correzione
               confirm.reset();
@@ -209,6 +215,14 @@ export function ContextCard({
   return (
     <Card className="mb-2">
       <h3 className="text-sm font-semibold">
+        {titleLink && (
+          <>
+            <Link to={titleLink.to} className="underline underline-offset-2">
+              {titleLink.label}
+            </Link>
+            {" · "}
+          </>
+        )}
         {contextTitle(item.context)}{" "}
         <span className="font-normal text-ink-faint">{`· ${recipesText(item.recipes)}`}</span>
       </h3>

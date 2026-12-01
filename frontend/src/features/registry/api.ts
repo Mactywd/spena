@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "../../api/client";
+import type { ContextSubstitution } from "../substitutes/types";
 import type {
   AliasMoved,
   IngredientDetail,
@@ -112,4 +113,23 @@ export function refreshAfterCorrection(
       })
     )
   );
+}
+
+/** Le letture della revisione: quel che l'AI ha deciso e nessuno ha ancora guardato. */
+export interface ReviewCounts {
+  substitutes: number;
+  foods: number;
+}
+
+/** Una voce generale dell'AI da rivedere: i campi di `ContextSubstitution`, più di chi è. */
+export interface ReviewVoice extends ContextSubstitution {
+  ingredient_id: string;
+  ingredient_name: string;
+  display_name: string;
+}
+
+export interface ReviewSubstitutes {
+  /** Tutte le voci da rivedere, non solo quelle arrivate. */
+  total: number;
+  voices: ReviewVoice[];
 }

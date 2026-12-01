@@ -19,6 +19,7 @@ from app.api import (
     planning,
     products,
     recipes,
+    review,
     shopping,
     spending,
     substitutions,
@@ -91,6 +92,7 @@ app.include_router(substitutions.ingredient_router)
 app.include_router(nutrition.router)
 app.include_router(nutrition.ciqual_router)
 app.include_router(nutrition.recipe_router)
+app.include_router(review.router)
 # Il webhook di HC Webhook (H2) è fuori dalla sessione: lo apre la sua chiave, perché il
 # telefono non ha il cookie. È l'unica rotta che scrive senza sessione; le altre di
 # «Attività» stanno dietro la sessione come tutte.

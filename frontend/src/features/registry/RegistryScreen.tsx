@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ingredientSearchKey, searchIngredients } from "../shopping-list/api";
 import { searchProducts } from "../stocking/api";
+import { fetchReviewCounts, REVIEW_COUNTS_KEY } from "./reviewApi";
 import { useDebounced } from "../../hooks/useDebounced";
 import { Alert } from "../../components/ui/Alert";
 import { Card } from "../../components/ui/Card";
@@ -76,11 +77,35 @@ export function RegistryScreen() {
     enabled: ready,
   });
 
+  // quel che l'AI ha deciso e nessuno ha guardato: un link per sezione, e solo con un
+  // conto sopra zero. Se il conto non si legge, i link non ci sono: la ricerca resta
+  const counts = useQuery({ queryKey: REVIEW_COUNTS_KEY, queryFn: fetchReviewCounts });
+  const substitutesToReview = counts.data?.substitutes ?? 0;
+  const foodsToCheck = counts.data?.foods ?? 0;
+
   return (
     <Screen
       title="Anagrafica"
       subtitle="Ingredienti e prodotti, per correggere quel che è stato registrato male."
     >
+      {(substitutesToReview > 0 || foodsToCheck > 0) && (
+        <nav aria-label="Da rivedere" className="flex flex-col pb-2 text-sm font-medium">
+          {substitutesToReview > 0 && (
+            <Link to="/anagrafica/sostituti" className="flex min-h-11 items-center underline underline-offset-4">
+              {`Sostituti da rivedere (${substitutesToReview})`}
+            </Link>
+          )}
+          {foodsToCheck > 0 && (
+            <Link
+              to="/anagrafica/sostituti#alimenti"
+              className="flex min-h-11 items-center underline underline-offset-4"
+            >
+              {`Alimenti da controllare (${foodsToCheck})`}
+            </Link>
+          )}
+        </nav>
+      )}
+
       {/* l'etichetta che si vede è il nome del campo (spec T3 §4.7): prima si vedeva
           «Cerca» e si sentiva un altro nome, da un `aria-label`: due nomi per un campo */}
       <label className="block text-sm font-medium text-ink-soft">

@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.db.models.ingredient import Ingredient
 from app.db.models.recipe import Recipe, RecipeIngredient, in_the_book
@@ -314,6 +314,104 @@ async def _usage(
             found_id, name, context, count + (before.recipes if before else 0)
         )
     return voices
+
+
+@dataclass(frozen=True)
+class ReviewVoice:
+    """Una voce generale dell'AI da rivedere: la riga, con quante ricette la usano."""
+
+    ingredient_name: str
+    display_name: str
+    row: IngredientSubstitution
+    recipes: int
+
+
+async def ai_voices_to_review(
+    session: AsyncSession, offset: int, limit: int
+) -> tuple[int, list[ReviewVoice]]:
+    """Le voci generali decise dall'AI che rispondono, dalla più usata: `(totale, pagina)`.
+
+    «Che rispondono» è `is_answered`, scritto qui in SQL: un parere diverso da «ci sono
+    sostituti», oppure almeno un sostituto che sia un alimento. L'ordine è ricette
+    decrescenti, poi nome, poi contesto; le ricette di un contesto le dà `_usage`, che
+    piega la categoria in contesto in Python (la regola sta nel dominio), quindi il
+    conteggio e l'ordine si fanno qui sulle sole chiavi (qualche migliaio) e le righe
+    complete si caricano per la sola pagina chiesta.
+    """
+    substitute = aliased(Ingredient)
+    food_option = (
+        select(SubstitutionOption.id)
+        .join(substitute, substitute.id == SubstitutionOption.substitute_id)
+        .where(
+            SubstitutionOption.substitution_id == IngredientSubstitution.id,
+            substitute.kind == IngredientKind.FOOD,
+        )
+        .exists()
+    )
+    candidates = (
+        await session.execute(
+            select(
+                IngredientSubstitution.id,
+                IngredientSubstitution.ingredient_id,
+                IngredientSubstitution.context,
+                Ingredient.name,
+            )
+            .join(Ingredient, Ingredient.id == IngredientSubstitution.ingredient_id)
+            .where(
+                IngredientSubstitution.recipe_id.is_(None),
+                IngredientSubstitution.decided_by == DecidedBy.AI,
+                or_(
+                    IngredientSubstitution.verdict != SubstitutionVerdict.SUBSTITUTES,
+                    food_option,
+                ),
+            )
+        )
+    ).all()
+    usage = await _usage(session)
+
+    def recipes_of(ingredient_id: uuid.UUID, context: str) -> int:
+        voice = usage.get((ingredient_id, SubstitutionContext(context)))
+        return voice.recipes if voice else 0
+
+    ranked = sorted(
+        candidates,
+        key=lambda c: (-recipes_of(c.ingredient_id, c.context), c.name, c.context),
+    )
+    page = ranked[offset : offset + limit]
+    if not page:
+        return len(ranked), []
+    rows = {
+        row.id: row
+        for row in (
+            await session.execute(
+                _loaded(
+                    select(IngredientSubstitution).where(
+                        IngredientSubstitution.id.in_([c.id for c in page])
+                    )
+                )
+            )
+        ).scalars()
+    }
+    names = {
+        found_id: display
+        for found_id, display in (
+            await session.execute(
+                select(Ingredient.id, Ingredient.display_name).where(
+                    Ingredient.id.in_([c.ingredient_id for c in page])
+                )
+            )
+        ).all()
+    }
+    voices = [
+        ReviewVoice(
+            ingredient_name=c.name,
+            display_name=names[c.ingredient_id],
+            row=rows[c.id],
+            recipes=recipes_of(c.ingredient_id, c.context),
+        )
+        for c in page
+    ]
+    return len(ranked), voices
 
 
 async def pending_voices(session: AsyncSession) -> list[Voice]:
