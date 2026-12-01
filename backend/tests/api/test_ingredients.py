@@ -431,9 +431,12 @@ async def test_trim_che_non_e_un_booleano_e_un_422(logged_client):
 
 
 async def test_un_alias_con_l_apostrofo_e_lo_spazio_combacia(logged_client, db_session):
+    """Alias lungo e rumoroso su un nome senza relazione: la somiglianza resta sotto la
+    soglia, quindi solo il riscontro della piega (`_folded`) può trovare la riga."""
     tonno = Ingredient(name="tonno", display_name="Tonno", category=IngredientCategory.PESCE)
-    tonno.aliases.append(IngredientAlias(alias="tonno sott' olio", source="manual"))
+    tonno.aliases.append(IngredientAlias(
+        alias="preparato industriale per conserve sott' olio di verdure miste", source="manual"))
     db_session.add(tonno)
     await db_session.flush()
-    trovati = (await logged_client.get("/api/v1/ingredients/search?q=tonno sott'olio")).json()
+    trovati = (await logged_client.get("/api/v1/ingredients/search?q=sott'olio")).json()
     assert "tonno" in [i["name"] for i in trovati]

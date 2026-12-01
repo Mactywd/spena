@@ -113,7 +113,9 @@ def _folded(column):
     (le stesse `FOLD_FROM`/`FOLD_TO` di `fold_for_match`), e con uno spazio davanti,
     così «all'inizio di una parola» diventa «dopo uno spazio» anche per la prima.
     Gli spazi doppi (anche quelli nati da un apostrofo seguito da uno spazio) si
-    riducono a uno, come fa `split()` in `fold_for_match`. Non si tocca lo spazio in
+    riducono a uno (solo spazi ASCII; `split()` in `fold_for_match` riduce ogni spazio
+    bianco). Nomi e alias sono NFC per ipotesi (testo digitato, `canonical_name` non
+    normalizza), quindi i due lati sono uguali su dati NFC. Non si tocca lo spazio in
     testa e in coda: nei nomi e negli alias dell'anagrafica non c'è, perché lo scrive
     `canonical_name` con `strip()`."""
     return func.concat(
