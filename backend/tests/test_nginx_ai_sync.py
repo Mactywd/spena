@@ -1,4 +1,4 @@
-"""Le due rotte dell'AI che aspettano la risposta hanno una location di Nginx sopra la
+"""Le rotte dell'AI che aspettano la risposta hanno una location di Nginx sopra la
 loro scadenza: senza, Nginx le taglierebbe a 60 s con un 504."""
 
 import re
@@ -33,5 +33,7 @@ def test_la_regex_prende_le_due_rotte_e_non_la_decisione_a_mano():
     uid = "0b0e7c1e-5d6f-4a9b-9c1d-2e3f4a5b6c7d"
     assert regex.match("/api/v1/imports/terms/decide")
     assert regex.match(f"/api/v1/recipes/{uid}/substitutes/{uid}/ask")
+    assert regex.match(f"/api/v1/ingredients/{uid}/substitutes/salato/ask")
+    assert not regex.match(f"/api/v1/ingredients/{uid}/substitutes/salato")
     assert not regex.match(f"/api/v1/imports/terms/{uid}/decision")
     assert not regex.match(f"/api/v1/recipes/{uid}/substitutes")

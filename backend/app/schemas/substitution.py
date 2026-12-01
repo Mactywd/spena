@@ -62,3 +62,6 @@ class IngredientSubstitutionsOut(BaseModel):
     ingredient_id: uuid.UUID
     contexts: list[ContextSubstitutionOut]
     recipe_overrides: int
+    # `POST …/ask`: l'AI non ha risposto, e la frase del guasto da mostrare sotto la scheda
+    ai_failed: bool = False
+    ai_notice: str | None = None

@@ -54,6 +54,9 @@ export interface IngredientSubstitutions {
   ingredient_id: string;
   contexts: ContextSubstitution[];
   recipe_overrides: number;
+  /** `POST …/ask`: l'AI non ha risposto; la frase del guasto è in `ai_notice`. */
+  ai_failed?: boolean;
+  ai_notice?: string | null;
 }
 
 export interface SubstitutionBody {

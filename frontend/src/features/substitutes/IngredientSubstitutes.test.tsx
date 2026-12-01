@@ -52,11 +52,47 @@ describe("IngredientSubstitutes", () => {
     expect(screen.getByRole("button", { name: "Va bene così: nei piatti salati" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Correggi: nei piatti salati" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Nei dolci · in 12 ricette" })).toBeInTheDocument();
-    expect(
-      screen.getByText("Nessun suggerimento ancora: lo chiedo all'AI la prima volta che lo sostituisci in una ricetta.")
-    ).toBeInTheDocument();
+    expect(screen.getByText("Nessun suggerimento ancora.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Scrivi tu: nei dolci" })).toBeInTheDocument();
     expect(screen.getByText("Corretto a mano in 2 ricette.")).toBeInTheDocument();
+  });
+
+  it("una voce senza risposta si chiede all'AI", async () => {
+    const risposta: IngredientSubstitutions = {
+      ...SCHEDA,
+      contexts: [
+        SCHEDA.contexts[0],
+        { context: "dolce", recipes: 12, verdict: "omit", decided_by: "ai", substitutes: [] },
+      ],
+    };
+    const spy = stubRoutedFetch((_path, method) => [method === "POST" ? risposta : SCHEDA, 200]);
+    renderSection();
+    expect(await screen.findByRole("button", { name: "Scrivi tu: nei dolci" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Chiedi all'AI: nei dolci" }));
+
+    expect(await screen.findAllByText("Deciso dall'AI: da rivedere.")).toHaveLength(2);
+    const post = spy.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "POST")!;
+    expect(String(post[0])).toBe(`${BASE}/dolce/ask`);
+  });
+
+  it("se l'AI non risponde, dice perché e lascia «Scrivi tu»", async () => {
+    const guasto = (notice: string | null): IngredientSubstitutions => ({
+      ...SCHEDA, ai_failed: true, ai_notice: notice,
+    });
+    let notice: string | null = "Il credito dell'AI è finito.";
+    stubRoutedFetch((_path, method) => [method === "POST" ? guasto(notice) : SCHEDA, 200]);
+    renderSection();
+    await userEvent.click(await screen.findByRole("button", { name: "Chiedi all'AI: nei dolci" }));
+    expect(
+      await screen.findByText("Il credito dell'AI è finito. Scrivila tu, o riprova fra poco.")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Scrivi tu: nei dolci" })).toBeInTheDocument();
+
+    notice = null;
+    await userEvent.click(screen.getByRole("button", { name: "Chiedi all'AI: nei dolci" }));
+    expect(
+      await screen.findByText("L'AI non ha risposto. Scrivila tu, o riprova fra poco.")
+    ).toBeInTheDocument();
   });
 
   it("«Va bene così» rimanda la risposta com'è, e diventa scelta a mano", async () => {

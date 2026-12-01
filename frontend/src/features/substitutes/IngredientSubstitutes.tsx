@@ -4,7 +4,7 @@ import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { SectionHeading } from "../../components/ui/SectionHeading";
-import { fetchIngredientSubstitutions, saveIngredientSubstitution } from "./api";
+import { askIngredientSubstitution, fetchIngredientSubstitutions, saveIngredientSubstitution } from "./api";
 import { SubstituteAnswer } from "./SubstituteAnswer";
 import { SubstituteEditor } from "./SubstituteEditor";
 import type { ContextSubstitution, IngredientSubstitutions, SubstitutionVerdict } from "./types";
@@ -79,7 +79,8 @@ export function IngredientSubstitutes({
   );
 }
 
-function ContextCard({
+/** Una scheda per contesto: riusata dalla pagina dei sostituti da rivedere. */
+export function ContextCard({
   ingredientId,
   ingredientName,
   item,
@@ -104,6 +105,12 @@ function ContextCard({
       }),
     onSuccess: (data) => onSaved(data),
   });
+
+  const ask = useMutation({
+    mutationFn: () => askIngredientSubstitution(ingredientId, item.context),
+    onSuccess: (data) => onSaved(data),
+  });
+  const failure = ask.data?.ai_failed ? (ask.data.ai_notice ?? "L'AI non ha risposto.") : null;
 
   // chiuso il modulo, il fuoco torna sul pulsante che lo apre (come nel pannello della ricetta)
   const actionRef = useRef<HTMLButtonElement>(null);
@@ -139,14 +146,23 @@ function ContextCard({
   } else if (item.verdict === null) {
     body = (
       <>
-        <p className="pt-1 text-sm text-ink-soft">
-          Nessun suggerimento ancora: lo chiedo all'AI la prima volta che lo sostituisci in una ricetta.
-        </p>
-        <div className="pt-2">
+        <p className="pt-1 text-sm text-ink-soft">Nessun suggerimento ancora.</p>
+        <div className="flex flex-wrap gap-2 pt-2">
+          <Button
+            accessibleName={`Chiedi all'AI: ${where}`}
+            busy={ask.isPending}
+            onClick={() => ask.mutate()}
+          >
+            Chiedi all'AI
+          </Button>
           <Button ref={actionRef} accessibleName={`Scrivi tu: ${where}`} onClick={() => setEditing(true)}>
             Scrivi tu
           </Button>
         </div>
+        {failure && (
+          <Alert tone="degraded" className="mt-2">{`${failure} Scrivila tu, o riprova fra poco.`}</Alert>
+        )}
+        {ask.isError && <Alert className="pt-2">Non sono riuscito a chiedere all'AI. Riprova.</Alert>}
       </>
     );
   } else {

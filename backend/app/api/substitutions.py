@@ -196,7 +196,11 @@ async def _ingredient(session: AsyncSession, ingredient_id: uuid.UUID) -> Ingred
 
 
 async def _ingredient_out(
-    session: AsyncSession, ingredient_id: uuid.UUID
+    session: AsyncSession,
+    ingredient_id: uuid.UUID,
+    *,
+    ai_failed: bool = False,
+    ai_notice: str | None = None,
 ) -> IngredientSubstitutionsOut:
     view = await ingredient_view(session, ingredient_id)
     contexts = []
@@ -219,7 +223,11 @@ async def _ingredient_out(
             )
         )
     return IngredientSubstitutionsOut(
-        ingredient_id=ingredient_id, contexts=contexts, recipe_overrides=view.recipe_overrides
+        ingredient_id=ingredient_id,
+        contexts=contexts,
+        recipe_overrides=view.recipe_overrides,
+        ai_failed=ai_failed,
+        ai_notice=ai_notice,
     )
 
 
@@ -229,6 +237,40 @@ async def ingredient_substitutions(
 ) -> IngredientSubstitutionsOut:
     await _ingredient(session, ingredient_id)
     return await _ingredient_out(session, ingredient_id)
+
+
+def _food(ingredient: Ingredient) -> None:
+    if ingredient.kind != IngredientKind.FOOD:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"«{ingredient.display_name}» non è un alimento: non ha sostituti.",
+        )
+
+
+# Questa rotta aspetta l'AI: sta nella regex a 300 s di `frontend/nginx.conf`
+# (`^/api/v1/(imports/terms/decide|recipes/…/ask|ingredients/[^/]+/substitutes/[^/]+/ask)$`),
+# provata da `tests/test_nginx_ai_sync.py`. Il profilo di tempo lo porta `decide_pair`.
+@ingredient_router.post(
+    "/{ingredient_id}/substitutes/{context}/ask", response_model=IngredientSubstitutionsOut
+)
+async def ask_ingredient_substitution(
+    ingredient_id: uuid.UUID,
+    context: SubstitutionContext,
+    session: AsyncSession = Depends(get_session),
+) -> IngredientSubstitutionsOut:
+    """«Chiedi all'AI» per una voce senza risposta, dalla scheda dell'ingrediente.
+
+    Mai un 503: l'AI che non risponde è `ai_failed`, e «Scrivi tu» resta.
+    """
+    _food(await _ingredient(session, ingredient_id))
+    outcome = await decide_pair(
+        session, ingredient_id, context, profile=SYNC_PROFILE,
+        ask_deadline_seconds=get_settings().llm_sync_deadline_seconds,
+    )
+    await session.commit()
+    return await _ingredient_out(
+        session, ingredient_id, ai_failed=outcome.failed, ai_notice=outcome.notice
+    )
 
 
 @ingredient_router.put(
@@ -242,12 +284,7 @@ async def correct_ingredient_substitution(
 ) -> IngredientSubstitutionsOut:
     """La voce generale, scritta a mano in Anagrafica: «Correggi», «Scrivi tu», e «Va
     bene così», che rimanda la risposta dell'AI com'è e la fa diventare `human`."""
-    ingredient = await _ingredient(session, ingredient_id)
-    if ingredient.kind != IngredientKind.FOOD:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            f"«{ingredient.display_name}» non è un alimento: non ha sostituti.",
-        )
+    _food(await _ingredient(session, ingredient_id))
     answer = await _checked(session, ingredient_id, payload)
     await write_general(session, ingredient_id, context, answer)
     await session.commit()
