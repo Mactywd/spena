@@ -54,16 +54,7 @@ function frammentoSoglia(maxMissing: number | null): string {
   return ` fra quelle a cui mancano al massimo ${maxMissing} ingredienti`;
 }
 
-/** Perché non c'è niente da mostrare: le parole cercate e i filtri, un caso per ciascuno.
- *
- * «Nessuna ricetta» è un verdetto sul ricettario, e il ricettario del seme ne ha 26:
- * con la soglia semantica di `recipe_search.py` una risposta vuota è diventata
- * raggiungibile per la prima volta, e quasi sempre riguarda le parole cercate o il
- * filtro, non il ricettario. È lo stesso errore che b6ed1d9 ha corretto nel pannello
- * del catalogo («con queste parole», non «in catalogo»), dall'altro lato dell'app.
- * Dove la via d'uscita è scrivere una ricetta, la frase porta a «Nuova» (T3 Consegna 4):
- * l'AI non è più l'ingresso del modulo.
- */
+/** Aggiunge «solo le più vicine» quando il minimo è una piscina piena (decisione 2). */
 function emptyMessage({
   query,
   maxMissing,
@@ -83,6 +74,16 @@ function emptyMessage({
     : base;
 }
 
+/** Perché non c'è niente da mostrare: le parole cercate e i filtri, un caso per ciascuno.
+ *
+ * «Nessuna ricetta» è un verdetto sul ricettario, e il ricettario del seme ne ha 26:
+ * con la soglia semantica di `recipe_search.py` una risposta vuota è diventata
+ * raggiungibile per la prima volta, e quasi sempre riguarda le parole cercate o il
+ * filtro, non il ricettario. È lo stesso errore che b6ed1d9 ha corretto nel pannello
+ * del catalogo («con queste parole», non «in catalogo»), dall'altro lato dell'app.
+ * Dove la via d'uscita è scrivere una ricetta, la frase porta a «Nuova» (T3 Consegna 4):
+ * l'AI non è più l'ingresso del modulo.
+ */
 function emptyBase({
   query,
   maxMissing,

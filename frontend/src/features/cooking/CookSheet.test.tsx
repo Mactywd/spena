@@ -147,8 +147,8 @@ describe("CookSheet", () => {
     const [far, close] = screen.getAllByRole("listitem");
     const farText = expiryText("2099-01-15", null);
     const closeText = expiryText(near, "soon");
-    expect(far.textContent).toMatch(new RegExp(`${farText}$`));
-    expect(close.textContent).toMatch(new RegExp(`${closeText}$`));
+    expect(far.textContent!.endsWith(farText)).toBe(true);
+    expect(close.textContent!.endsWith(closeText)).toBe(true);
     expect(within(close).getByText(closeText).className).toContain("text-expiry");
     expect(within(far).getByText(farText).className).not.toContain("text-expiry");
     expect(within(close).getByRole("radiogroup").getAttribute("aria-label")).toContain(closeText);
