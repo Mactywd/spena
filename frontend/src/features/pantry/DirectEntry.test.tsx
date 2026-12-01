@@ -246,6 +246,17 @@ describe("DirectEntry, «Scansiona»", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("dopo «Metti in dispensa» il fuoco va al titolo dello scanner", async () => {
+    const spy = stubRoutedFetch(() => [inCatalog(FAGE)]);
+    const { onEntered } = renderEntry({ kind: "scan" });
+    await readCode("52010");
+    await userEvent.click(await screen.findByRole("button", { name: "Metti in dispensa" }));
+    await vi.waitFor(() => expect(onEntered).toHaveBeenCalled());
+    expect(posts(spy, "/pantry")).toHaveLength(1);
+    const title = await screen.findByRole("heading", { name: "Codice a barre" });
+    await vi.waitFor(() => expect(title).toHaveFocus());
+  });
+
   it("in serie, lo stesso prodotto riletto lo dice, e non lo scrive da solo", async () => {
     const spy = stubRoutedFetch(() => [inCatalog(FAGE)]);
     renderEntry({ kind: "scan" });

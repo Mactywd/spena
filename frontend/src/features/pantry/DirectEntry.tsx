@@ -168,6 +168,7 @@ export function DirectEntry({
     body = (
       <ProductResolver
         key={stage.serial}
+        focusScanner
         label={base ? entryTitle(base) : null}
         ingredient={base?.ingredient ?? null}
         start={stage.start}

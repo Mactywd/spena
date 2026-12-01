@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { BarcodeScanner } from "./BarcodeScanner";
 import type { ProductSuggestion } from "./CustomProductForm";
@@ -28,6 +28,7 @@ export function ScannerPanel({
   onUnlinkedCode,
   onCreateByHand,
   onCancel,
+  takeFocus = false,
 }: {
   /** Di che cosa si legge il codice, nel titolo: il testo della voce in «Sistema la
    * spesa», l'ingrediente dal + della Dispensa. `null` nella scansione dalla
@@ -51,8 +52,20 @@ export function ScannerPanel({
    * fallito (`code` letto, `lookedUp` "failed"). */
   onCreateByHand: (code: string, lookedUp?: "failed") => void;
   onCancel: () => void;
+  /** Alla nascita, se il fuoco è caduto sul `body`, va al titolo. Lo accende la serie
+   * della Dispensa; «Sistema la spesa» no, perché lì il fuoco lo rimette la riga. */
+  takeFocus?: boolean;
 }) {
   const codeId = useId();
+  const title = useRef<HTMLHeadingElement>(null);
+  // Nella serie della Dispensa lo scanner rinasce dopo «Metti in dispensa», e il
+  // pulsante che aveva il fuoco è sparito con la scheda. Il titolo e non il campo:
+  // sul telefono il campo aprirebbe la tastiera sopra la fotocamera
+  useEffect(() => {
+    if (!takeFocus) return;
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (lost) title.current?.focus();
+  }, [takeFocus]);
   const [manualCode, setManualCode] = useState("");
   const [cameraMissing, setCameraMissing] = useState(false);
   // un codice letto che porta al prodotto di un altro ingrediente: non è una
@@ -135,7 +148,7 @@ export function ScannerPanel({
       {/* il nome della voce nel titolo: prima stava solo nel testo per lo screen reader
           del pulsante che apre il pannello, e arrivati qui non si sapeva più cosa si
           stava scansionando (S10) */}
-      <h2 className="font-semibold">
+      <h2 ref={title} tabIndex={-1} className="font-semibold">
         {label === null ? "Codice a barre" : `Codice a barre per «${label}»`}
       </h2>
       <BarcodeScanner
