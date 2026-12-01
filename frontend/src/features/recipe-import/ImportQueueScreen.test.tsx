@@ -1167,6 +1167,10 @@ describe("Cerca fra le decisioni", () => {
       chiamateDiRicerca(spy).some(([url]) => String(url).includes("/imports/terms/search?q=pomod"))
     ).toBe(true);
     expect(screen.queryByRole("heading", { name: "Decisioni recenti" })).not.toBeInTheDocument();
+    // deciso dal nome, non dall'AI: l'etichetta lo dice
+    const riga = within(titolo.closest("section")!).getByText("Pomodori pelati").closest("li")!;
+    expect(within(riga).getByTestId("decided-by")).toHaveTextContent("auto");
+    expect(within(riga).getByText("deciso in automatico, dal nome")).toBeInTheDocument();
     await userEvent.click(
       within(titolo.closest("section")!).getByRole("button", {
         name: /annulla la decisione su «Pomodori pelati»/i,
@@ -1277,5 +1281,42 @@ describe("dalla scartata al termine", () => {
       spy.mock.calls.some(([url]) => String(url).endsWith("/imports/terms/t-sap"))
     ).toBe(true);
     await waitFor(() => expect(titolo).toHaveFocus());
+  });
+
+  it("un secondo clic sullo stesso link riporta il fuoco sul termine", async () => {
+    const SAPONE: ImportTerm = {
+      id: "t-sap", display_name: "sapone", occurrences: 2, suggestion: null,
+      waiting_titles: [], decided_by: "auto", decided_action: "map", decided_name: "detersivo",
+      decided_at: "2026-01-02T10:00:00Z",
+    };
+    renderQueue({
+      status: { ...STATO_NORMALE, skipped: 1 },
+      focused: [SAPONE, 200],
+      skipped: [
+        {
+          total: 1,
+          pages: [
+            {
+              id: "p1", url: "https://esempio.invalid/p1.html", title: "Pasta al sapone",
+              cause: "non_food", non_food_name: "sapone", requeueable: true,
+              waiting_cooking_events: 0,
+              blocking_terms: [{ id: "t-sap", name: "sapone" }], blocking_total: 1,
+            },
+          ],
+        },
+        200,
+      ],
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Scartate (1)" }));
+    await userEvent.click(await screen.findByRole("link", { name: "Annulla «sapone»" }));
+    const titolo = await screen.findByRole("heading", { name: "Il termine che cercavi" });
+    await waitFor(() => expect(titolo).toHaveFocus());
+
+    titolo.blur();
+    expect(titolo).not.toHaveFocus();
+    await userEvent.click(screen.getByRole("link", { name: "Annulla «sapone»" }));
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Il termine che cercavi" })).toHaveFocus()
+    );
   });
 });

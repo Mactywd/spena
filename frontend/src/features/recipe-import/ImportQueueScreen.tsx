@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { aiNoticeOf } from "../../api/aiNotice";
 import { useDebounced } from "../../hooks/useDebounced";
@@ -12,6 +12,7 @@ import { useNotice } from "../../components/ui/noticeContext";
 import type { DecideResult, ImportTerm } from "../../domain/types";
 import {
   decideTerm,
+  DECISIONS_LIMIT,
   decideWithAi,
   fetchImportStatus,
   fetchImportTerm,
@@ -159,12 +160,8 @@ function undoResultMessage({
   return `${recipesPart}${adoptedPart}${ingredientPart}`;
 }
 
-/** Quante decisioni recenti mostra l'elenco: lo stesso tetto che `fetchImportTerms`
- * chiede per ciascun autore. */
-const RECENT_DECISIONS_LIMIT = 50;
-
-/** L'attesa prima che il testo cercato parta (la stessa dell'anagrafica sarebbe 180). */
-const SEARCH_DEBOUNCE_MS = 250;
+/** L'attesa prima che il testo cercato parta (la stessa dell'anagrafica). */
+const SEARCH_DEBOUNCE_MS = 180;
 
 /** Le decisioni dell'AI e quelle a mano in un elenco solo, dalla più recente.
  *
@@ -181,7 +178,7 @@ function recentDecisions(byAi: ImportTerm[], byHand: ImportTerm[]): ImportTerm[]
     .sort(
       (a, b) => time(b) - time(a) || a.display_name.localeCompare(b.display_name, "it")
     )
-    .slice(0, RECENT_DECISIONS_LIMIT);
+    .slice(0, DECISIONS_LIMIT);
 }
 
 /** La revisione dei termini dell'import.
@@ -239,19 +236,22 @@ export function ImportQueueScreen() {
   // nuovo, non a ogni rilettura della stessa scheda
   const focusTitleRef = useRef<HTMLHeadingElement>(null);
   const focusedDone = useRef<string | null>(null);
+  // la chiave cambia a ogni navigazione, anche verso lo stesso `?termine`: un secondo
+  // clic su «Annulla «x»» per il termine già a fuoco lo riporta in vista
+  const locationKey = useLocation().key;
   const focusedReady = focused !== null && focused.id === focusId;
   useEffect(() => {
     if (focusId === null) {
       focusedDone.current = null;
       return;
     }
-    if (!focusedReady || focusedDone.current === focusId) return;
-    focusedDone.current = focusId;
+    if (!focusedReady || focusedDone.current === locationKey) return;
+    focusedDone.current = locationKey;
     const title = focusTitleRef.current;
     if (!title) return;
     title.focus();
     title.scrollIntoView?.({ block: "start" });
-  }, [focusId, focusedReady]);
+  }, [focusId, focusedReady, locationKey]);
   // una volta in cima, non anche più sotto: due schede dello stesso termine
   const terms = queue.filter((term) => term.id !== focused?.id);
 
@@ -287,6 +287,8 @@ export function ImportQueueScreen() {
     queryKey: ["import-terms", "search", debounced],
     queryFn: () => searchDecidedTerms(debounced),
     enabled: searching,
+    // fra una ricerca e la successiva resta l'elenco di prima, senza tornare alle recenti
+    placeholderData: keepPreviousData,
   });
   // l'elenco trovato prende il posto delle recenti solo se è arrivato: se la ricerca non
   // risponde restano le recenti, mai un vuoto
@@ -520,12 +522,15 @@ export function ImportQueueScreen() {
         <section className="pt-4">
           <h2 className="text-sm font-medium text-ink-soft">Decisioni trovate</h2>
           {foundTerms.length === 0 ? (
-            <p className="pt-2 text-sm text-ink-soft">Nessuna decisione con queste lettere.</p>
+            // niente frase se l'unica trovata è il termine già in cima, nella sua scheda
+            (found.data ?? []).length === 0 && (
+              <p className="pt-2 text-sm text-ink-soft">Nessuna decisione con queste lettere.</p>
+            )
           ) : (
             <>
-              {(found.data ?? []).length >= RECENT_DECISIONS_LIMIT && (
+              {(found.data ?? []).length >= DECISIONS_LIMIT && (
                 <p className="pt-1 text-xs text-ink-faint">
-                  Ne mostro {RECENT_DECISIONS_LIMIT}: scrivi di più per restringere.
+                  Ne mostro {DECISIONS_LIMIT}: scrivi di più per restringere.
                 </p>
               )}
               <ul className="pt-2">

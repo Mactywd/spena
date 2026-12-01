@@ -9,7 +9,8 @@ import type {
   UndoResult,
 } from "../../domain/types";
 
-const RECENT_LIMIT = 50;
+/** Il tetto di decisioni che la rotta accetta (`le=50`), per elenco e per ricerca. */
+export const DECISIONS_LIMIT = 50;
 
 export function fetchImportStatus() {
   return apiFetch<ImportStatus>("/imports/status");
@@ -25,7 +26,7 @@ export function fetchImportStatus() {
  * passata sparirebbe dalla revisione. Le decisioni a mano chiedono lo stesso
  * tetto, così l'elenco fuso non ne ha due. */
 export function fetchImportTerms(decidedBy?: "ai" | "human") {
-  const query = decidedBy ? `?decided_by=${decidedBy}&limit=50` : "";
+  const query = decidedBy ? `?decided_by=${decidedBy}&limit=${DECISIONS_LIMIT}` : "";
   return apiFetch<ImportTerm[]>(`/imports/terms${query}`);
 }
 
@@ -33,7 +34,7 @@ export function fetchImportTerms(decidedBy?: "ai" | "human") {
  * Il server non toglie gli spazi: si manda il testo già pulito, e da 2 caratteri. */
 export function searchDecidedTerms(q: string) {
   return apiFetch<ImportTerm[]>(
-    `/imports/terms/search?q=${encodeURIComponent(q)}&limit=${RECENT_LIMIT}`
+    `/imports/terms/search?q=${encodeURIComponent(q)}&limit=${DECISIONS_LIMIT}`
   );
 }
 

@@ -2,7 +2,7 @@ import { Button } from "../../components/ui/Button";
 import type { ImportTerm } from "../../domain/types";
 import { withPrepositionA } from "../../lib/text";
 
-/** Chi ha deciso, in una parola: «AI» o «tu».
+/** Chi ha deciso, in una parola: «AI», «tu» o «auto» (il nome identico a un ingrediente).
  *
  * Le decisioni dell'AI e quelle a mano stanno nello stesso elenco (R11), e sbagliano
  * per motivi diversi: senza l'etichetta, un collegamento sbagliato fatto a mano si
@@ -11,7 +11,12 @@ import { withPrepositionA } from "../../lib/text";
  * accanto al nome del termine, non dice niente.
  */
 function DecidedByLabel({ decidedBy }: { decidedBy: string | null }) {
-  const human = decidedBy === "human";
+  const label =
+    decidedBy === "human"
+      ? { visible: "tu", spoken: "deciso da te" }
+      : decidedBy === "auto"
+        ? { visible: "auto", spoken: "deciso in automatico, dal nome" }
+        : { visible: "AI", spoken: "deciso dall'AI" };
   return (
     <>
       <span
@@ -19,9 +24,9 @@ function DecidedByLabel({ decidedBy }: { decidedBy: string | null }) {
         aria-hidden="true"
         className="shrink-0 rounded-full border border-line bg-card px-2 py-0.5 text-xs font-medium text-ink-soft"
       >
-        {human ? "tu" : "AI"}
+        {label.visible}
       </span>
-      <span className="sr-only">{human ? "deciso da te" : "deciso dall'AI"}</span>
+      <span className="sr-only">{label.spoken}</span>
     </>
   );
 }
