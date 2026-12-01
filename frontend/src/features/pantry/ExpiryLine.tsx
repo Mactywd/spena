@@ -83,7 +83,11 @@ export function ExpiryLine({
             id={`expiry-${item.id}`}
             type="date"
             max={EXPIRY_INPUT_MAX}
-            disabled={busy}
+            // `readOnly` e `aria-disabled`, non `disabled`: il nativo toglie il fuoco a chi è
+            // nel campo mentre si salva (pulizie del 2026-10-13)
+            readOnly={busy}
+            aria-disabled={busy || undefined}
+            className="aria-disabled:text-ink-faint"
             autoFocus
             defaultValue={item.expires_on ?? ""}
             onBlur={(event) => void commitExpiry(event.target.value)}

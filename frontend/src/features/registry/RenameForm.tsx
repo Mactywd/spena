@@ -48,8 +48,11 @@ export function RenameForm({
         <input
           value={name}
           onChange={(event) => setName(event.target.value)}
-          disabled={save.isPending}
-          className="mt-1.5"
+          // `readOnly` e `aria-disabled`, non `disabled`: il nativo toglie il fuoco a chi è
+          // nel campo mentre si salva (pulizie del 2026-10-13)
+          readOnly={save.isPending}
+          aria-disabled={save.isPending || undefined}
+          className="mt-1.5 aria-disabled:text-ink-faint"
         />
       </label>
       <p className="text-xs text-ink-faint">
