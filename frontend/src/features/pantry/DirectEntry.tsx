@@ -71,7 +71,12 @@ export function DirectEntry({
   );
 
   // vero finché il pannello è a video: l'`onError` qui sotto arriva anche dopo, a
-  // componente smontato, e allora la scheda che direbbe l'errore non c'è più
+  // componente smontato, e allora la scheda che direbbe l'errore non c'è più. Non c'è
+  // più nemmeno se la scheda è stata azzerata da «Annulla» o «Cambia»: `reset` stacca
+  // l'osservatore, e `isError` non le arriva. `watched` è la scrittura che la scheda in
+  // vista sta guardando (0 = nessuna)
+  const tickets = useRef(0);
+  const watched = useRef(0);
   const shown = useRef(false);
   useEffect(() => {
     shown.current = true;
@@ -81,15 +86,27 @@ export function DirectEntry({
   }, []);
 
   const add = useMutation({
-    mutationFn: ({ choice, expiresOn }: { choice: EntryChoice; expiresOn: string | null }) =>
+    mutationFn: ({
+      choice,
+      expiresOn,
+    }: {
+      choice: EntryChoice;
+      expiresOn: string | null;
+      ticket: number;
+    }) =>
       addPantryItem(entryBody(choice, expiresOn)),
     // nelle opzioni e non in `mutate`: la voce è in dispensa anche se il pannello si è
     // chiuso nel frattempo, e la Dispensa deve saperlo (la riga, l'avviso con «Annulla»)
     onSuccess: (created, { choice }) => onEntered(created, entryLabel(choice)),
-    onError: (_error, { choice, expiresOn }) => {
-      if (!shown.current) onLost(choice, expiresOn);
+    onError: (_error, { choice, expiresOn, ticket }) => {
+      if (!shown.current || watched.current !== ticket) onLost(choice, expiresOn);
     },
   });
+
+  function releaseWrite() {
+    watched.current = 0;
+    add.reset();
+  }
 
   function next(): number {
     serial.current += 1;
@@ -97,20 +114,20 @@ export function DirectEntry({
   }
 
   function confirm(choice: EntryChoice) {
-    add.reset();
+    releaseWrite();
     setStage({ kind: "confirm", choice, serial: next() });
   }
 
   /** Un giro nuovo della scansione: un'altra confezione, senza niente di quella prima. */
   function scanAgain() {
-    add.reset();
+    releaseWrite();
     setExpiry(undefined);
     setRememberedCode(undefined);
     setStage({ kind: "resolve", start: "scanner", base: null, serial: next() });
   }
 
   function chooseAgain() {
-    add.reset();
+    releaseWrite();
     setExpiry(undefined);
     setRememberedCode(undefined);
     setStage({ kind: "choose" });
@@ -133,8 +150,10 @@ export function DirectEntry({
   function submit(choice: EntryChoice) {
     // la guardia al posto di `disabled`: il pulsante resta dov'è il fuoco
     if (add.isPending) return;
+    const ticket = ++tickets.current;
+    watched.current = ticket;
     add.mutate(
-      { choice, expiresOn: expiry || null },
+      { choice, expiresOn: expiry || null, ticket },
       {
         onSuccess: (created) => {
           if (door.kind === "plus") {

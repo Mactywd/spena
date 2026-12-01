@@ -361,6 +361,9 @@ describe("DirectEntry, un errore a pannello chiuso", () => {
         if (path.endsWith("/pantry") && init?.method === "POST") {
           return pending.then((status) => new Response(JSON.stringify(status < 300 ? CREATED : { detail: "no" }), { status }));
         }
+        if (path.includes("/products/barcode/")) {
+          return Promise.resolve(new Response(JSON.stringify(inCatalog(FAGE)), { status: 200 }));
+        }
         return Promise.resolve(
           new Response(JSON.stringify(path.includes("/ingredients/search") ? [YOGURT] : []), { status: 200 })
         );
@@ -406,6 +409,41 @@ describe("DirectEntry, un errore a pannello chiuso", () => {
     settle(500);
     await vi.waitFor(() => expect(onLost).toHaveBeenCalledTimes(1));
     expect(onLost).toHaveBeenCalledWith({ ingredient: expect.objectContaining({ id: "i1" }), product: null }, "2026-10-20");
+  });
+
+  it("nella serie, «Annulla» della scheda mentre entra: un errore lo passa a chi ospita", async () => {
+    const settle = stubPendingPost();
+    const onLost = vi.fn();
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <DirectEntry door={{ kind: "scan" }} onEntered={vi.fn()} onClose={vi.fn()} onLost={onLost} undoneItemIds={new Set()} />
+      </QueryClientProvider>
+    );
+    await readCode("52010");
+    await userEvent.click(await screen.findByRole("button", { name: "Metti in dispensa" }));
+    await userEvent.click(screen.getByRole("button", { name: "Annulla" }));
+    expect(screen.getByLabelText("Codice a barre")).toBeDefined();
+    settle(500);
+    await vi.waitFor(() => expect(onLost).toHaveBeenCalledTimes(1));
+    expect(onLost).toHaveBeenCalledWith(
+      { ingredient: expect.objectContaining({ id: "i1" }), product: expect.objectContaining({ id: "p1" }) },
+      null
+    );
+  });
+
+  it("dal +, «Cambia» mentre entra: un errore lo passa a chi ospita", async () => {
+    const settle = stubPendingPost();
+    const onLost = vi.fn();
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <DirectEntry door={{ kind: "plus", text: "yog" }} onEntered={vi.fn()} onClose={vi.fn()} onLost={onLost} undoneItemIds={new Set()} />
+      </QueryClientProvider>
+    );
+    await userEvent.click(await screen.findByRole("option", { name: "Yogurt greco" }));
+    await userEvent.click(screen.getByRole("button", { name: "Metti in dispensa" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Cambia/ }));
+    settle(500);
+    await vi.waitFor(() => expect(onLost).toHaveBeenCalledTimes(1));
   });
 
   it("a pannello aperto l'errore lo dice la scheda", async () => {

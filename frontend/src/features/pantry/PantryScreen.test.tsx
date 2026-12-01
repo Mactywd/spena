@@ -260,6 +260,8 @@ describe("PantryScreen", () => {
     fireEvent.change(screen.getByLabelText("Cerca o aggiungi in dispensa"), { target: { value: "mel" } });
     fireEvent.click(screen.getByRole("button", { name: "Aggiungi in dispensa" }));
     fireEvent.click(await screen.findByRole("option", { name: "Mela" }));
+    fireEvent.click(await screen.findByRole("button", { name: "+ scadenza per Mela" }));
+    fireEvent.change(screen.getByLabelText("Scadenza di Mela"), { target: { value: "2026-10-20" } });
     fireEvent.click(await screen.findByRole("button", { name: "Metti in dispensa" }));
     fireEvent.click(screen.getByRole("button", { name: "Chiudi l'aggiunta" }));
     release();
@@ -271,6 +273,7 @@ describe("PantryScreen", () => {
       .filter(([, init]) => init?.method === "POST")
       .map(([, init]) => JSON.parse(String(init?.body)));
     expect(bodies).toHaveLength(2);
+    expect(bodies[0].expires_on).toBe("2026-10-20");
     expect(bodies[1]).toEqual(bodies[0]);
   });
 
