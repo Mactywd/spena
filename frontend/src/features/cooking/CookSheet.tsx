@@ -195,7 +195,18 @@ export function CookSheet({
                     {/* lo stato di partenza dice da dove partono le tacche, e la data
                         separa il sacco di ieri da quello di stamattina */}
                     <p className="text-xs text-ink-soft">
-                      {STATUS_LABELS[item.status]} · in dispensa dal {addedOn(item)}
+                      {STATUS_LABELS[item.status]}
+                      {choice.status !== "unchanged" && (
+                        <>
+                          {" "}
+                          <span aria-hidden="true">→</span>{" "}
+                          <span className="font-medium text-brand">
+                            {/* lo spazio fuori dallo `sr-only`: Chromium lo mangia (vedi StockingScreen) */}
+                            <span className="sr-only">diventa</span> {STATUS_LABELS[status].toLowerCase()}
+                          </span>
+                        </>
+                      )}
+                      {" · "}in dispensa dal {addedOn(item)}
                     </p>
                   </div>
                   {/* le stesse tacche della dispensa: lo stesso giudizio ha un

@@ -84,6 +84,32 @@ describe("CookSheet", () => {
     expect(aperta.textContent).toContain("Pasta");
   });
 
+  it("una riga cambiata dice in che stato va", async () => {
+    renderSheet();
+    const row = screen.getByText("Total 0%").closest("li")!;
+    await userEvent.click(within(row).getByRole("radio", { name: "Quasi finito" }));
+    const small = within(row).getByText(/in dispensa dal/);
+    expect(small.textContent).toContain("Disponibile");
+    expect(small.textContent).toContain("→");
+    const after = within(small).getByText("quasi finito");
+    expect(after.className).toContain("text-brand");
+  });
+
+  it("tornando allo stato di partenza il segno sparisce", async () => {
+    renderSheet();
+    const row = screen.getByText("Total 0%").closest("li")!;
+    await userEvent.click(within(row).getByRole("radio", { name: "Quasi finito" }));
+    await userEvent.click(within(row).getByRole("radio", { name: "Disponibile" }));
+    expect(within(row).getByText(/in dispensa dal/).textContent).not.toContain("→");
+  });
+
+  it("spuntare solo «Rimetti in lista» non mette la freccia", async () => {
+    renderSheet();
+    const row = screen.getByText("Pesca").closest("li")!;
+    await userEvent.click(within(row).getByRole("checkbox", { name: /Rimetti in lista/ }));
+    expect(within(row).getByText(/in dispensa dal/).textContent).not.toContain("→");
+  });
+
   it("due confezioni identiche tranne la data d'ingresso restano distinguibili", async () => {
     // Il caso peggiore e più comune: due sacchi di pasta senza prodotto, senza
     // marca, senza nota e nello stesso stato. Resta solo da quando sono in
