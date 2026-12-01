@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "../../test/queryClient";
 import { CookSheet } from "./CookSheet";
+import { expiryText } from "../pantry/expiryLabels";
 import type { PantryItem, RecipeDetail } from "../../domain/types";
 
 const RECIPE: RecipeDetail = {
@@ -131,6 +132,43 @@ describe("CookSheet", () => {
     await userEvent.click(within(second).getByRole("radio", { name: "Finito" }));
     const [firstBox, secondBox] = screen.getAllByRole("checkbox");
     expect(firstBox.getAttribute("aria-label")).not.toBe(secondBox.getAttribute("aria-label"));
+  });
+
+  it("ogni riga dice la scadenza", () => {
+    const jar = (id: string, expiresOn: string, expiry: PantryItem["expiry"]): PantryItem => ({
+      id, ingredient_id: "i2", product_id: null, ingredient_name: "yogurt greco",
+      ingredient_category: "latticini", ingredient_kind: "food", product_name: null, product_brand: null,
+      status: "available", fill_percent: null, note: null, added_at: "2026-09-11T10:00:00Z",
+      expires_on: expiresOn, expiry, ingredient_emoji: null,
+    });
+    const near = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    renderSheet(vi.fn(), undefined, [jar("ja", "2099-01-15", null), jar("jb", near, "soon")]);
+
+    const [far, close] = screen.getAllByRole("listitem");
+    const farText = expiryText("2099-01-15", null);
+    const closeText = expiryText(near, "soon");
+    expect(far.textContent).toMatch(new RegExp(`${farText}$`));
+    expect(close.textContent).toMatch(new RegExp(`${closeText}$`));
+    expect(within(close).getByText(closeText).className).toContain("text-expiry");
+    expect(within(far).getByText(farText).className).not.toContain("text-expiry");
+    expect(within(close).getByRole("radiogroup").getAttribute("aria-label")).toContain(closeText);
+  });
+
+  it("due confezioni uguali in tutto hanno nomi diversi per chi ascolta", () => {
+    const twin = (id: string): PantryItem => ({
+      id, ingredient_id: "i1", product_id: null, ingredient_name: "pasta",
+      ingredient_category: "cereali", ingredient_kind: "food", product_name: null, product_brand: null,
+      status: "low", fill_percent: null, note: null, added_at: "2026-09-11T10:00:00Z",
+      expires_on: "2099-01-15", expiry: null, ingredient_emoji: null,
+    });
+    renderSheet(vi.fn(), undefined, [twin("ta"), twin("tb")]);
+
+    const [first, second] = screen.getAllByRole("listitem");
+    expect(within(first).getByRole("radiogroup").getAttribute("aria-label")).toMatch(/ · confezione 1$/);
+    expect(within(second).getByRole("radiogroup").getAttribute("aria-label")).toMatch(/ · confezione 2$/);
+    expect(within(first).getByRole("checkbox", { name: /Rimetti in lista .* · confezione 1$/ })).toBeInTheDocument();
+    expect(within(second).getByRole("checkbox", { name: /Rimetti in lista .* · confezione 2$/ })).toBeInTheDocument();
+    expect(first.textContent).not.toContain("confezione");
   });
 
   it("una confezione già finita non compare: non c'è niente da dichiarare", async () => {
