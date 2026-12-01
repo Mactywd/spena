@@ -96,12 +96,40 @@ test("R8: la variante nasce dal dettaglio col legame all'originale, che resta co
     await expect(page.getByLabel("Titolo", { exact: true })).toHaveValue(titoloVariante);
     await nonScorreDiLato(page, "il modulo della variante");
 
+    // 2b. «Proponi di nuovo»: la proposta nuova prende il posto della vecchia, la riga a mano resta
+    const titoloNuovo = `${titolo} al tegame`;
+    await page.getByLabel("Aggiungi un ingrediente").fill("anguria");
+    await page.getByRole("option", { name: /anguria/i }).first().click();
+    await page.route(`**/api/v1/recipes/${originaleId}/ai-variant`, (route) =>
+      route.fulfill({
+        json: {
+          title: titoloNuovo, description: null,
+          instructions: "1. Taglia i cetrioli.\n2. Condisci.", servings: 2, cost: 1,
+          ingredients: [
+            {
+              raw_name: "cetriolo", role: "primary", quantity_text: "3", ingredient_id: cetriolo.id,
+              matched_name: "cetriolo", confident: true, proposed_category: null,
+            },
+          ],
+        } satisfies RecipeDraft,
+      })
+    );
+    await page.getByLabel("Cosa vuoi cambiare?").fill("senza anguria, al tegame");
+    await page.getByRole("button", { name: "Proponi di nuovo", exact: true }).click();
+    await expect(page.getByLabel("Titolo", { exact: true })).toHaveValue(titoloNuovo);
+    await nonScorreDiLato(page, "il modulo dopo «Proponi di nuovo»");
+
     // 3. il salvataggio vero: la variante, col legame sotto il titolo
     await page.getByRole("button", { name: "Salva la variante", exact: true }).click();
-    await expect(page.getByRole("heading", { level: 1, name: titoloVariante })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: titoloNuovo })).toBeVisible();
     await expect(page).toHaveURL(/\/ricette\/[0-9a-f-]{36}$/);
     varianteId = new URL(page.url()).pathname.split("/").pop()!;
     expect(varianteId).not.toBe(originaleId);
+    const salvata = (await (await page.request.get(`/api/v1/recipes/${varianteId}`)).json()) as {
+      ingredients: { ingredient_name: string; quantity_text: string | null }[];
+    };
+    expect(salvata.ingredients.map((r) => r.ingredient_name).sort()).toEqual(["anguria", "cetriolo"]);
+    expect(salvata.ingredients.find((r) => r.ingredient_name === "cetriolo")!.quantity_text).toBe("3");
     const legame = page.getByRole("link", { name: `Variante di «${titolo}»`, exact: true });
     await expect(legame).toBeVisible();
     expect((await legame.boundingBox())!.height).toBeGreaterThanOrEqual(44);
