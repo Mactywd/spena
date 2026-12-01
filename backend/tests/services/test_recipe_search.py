@@ -754,6 +754,26 @@ async def test_con_parole_la_piscina_piena_rende_il_totale_un_minimo(db_session,
     assert pagina.total == 2
 
 
+async def test_a_piscina_piena_lo_zero_di_un_filtro_resta_un_minimo(db_session, monkeypatch):
+    """Piscina piena e un filtro che scarta tutti i candidati: il totale è zero, ma
+    non è un fatto. Altre ricette potrebbero rispondere alle parole fuori dalla
+    piscina, quindi `total_is_lower_bound` resta vero anche con zero (R-A)."""
+    from app.db.models.recipe import Recipe
+
+    monkeypatch.setattr(recipe_search, "CANDIDATE_POOL", 2)
+
+    for numero in range(3):
+        db_session.add(Recipe(title=f"Zuppa {numero}", instructions="x", source="manual"))
+    await db_session.flush()
+
+    pagina = await recipe_search.search_recipes(
+        db_session, "zuppa", category="Dolci", limit=10
+    )
+
+    assert pagina.total == 0
+    assert pagina.total_is_lower_bound is True
+
+
 async def test_senza_parole_un_offset_oltre_la_fine_non_torna_niente(db_session):
     """Sfogliando oltre l'ultima pagina non c'è un errore né un giro all'inizio: la
     lista è vuota, e il totale resta quello vero — non azzerato insieme ai
