@@ -89,7 +89,7 @@ describe("CookSheet", () => {
     renderSheet();
     const row = screen.getByText("Total 0%").closest("li")!;
     await userEvent.click(within(row).getByRole("radio", { name: "Quasi finito" }));
-    const small = within(row).getByText(/in dispensa dal/);
+    const small = within(row).getByText(/in dispensa dal/).closest("p")!;
     expect(small.textContent).toContain("Disponibile");
     expect(small.textContent).toContain("→");
     const after = within(small).getByText("quasi finito");
@@ -101,14 +101,14 @@ describe("CookSheet", () => {
     const row = screen.getByText("Total 0%").closest("li")!;
     await userEvent.click(within(row).getByRole("radio", { name: "Quasi finito" }));
     await userEvent.click(within(row).getByRole("radio", { name: "Disponibile" }));
-    expect(within(row).getByText(/in dispensa dal/).textContent).not.toContain("→");
+    expect(within(row).getByText(/in dispensa dal/).closest("p")!.textContent).not.toContain("→");
   });
 
   it("spuntare solo «Rimetti in lista» non mette la freccia", async () => {
     renderSheet();
     const row = screen.getByText("Pesca").closest("li")!;
     await userEvent.click(within(row).getByRole("checkbox", { name: /Rimetti in lista/ }));
-    expect(within(row).getByText(/in dispensa dal/).textContent).not.toContain("→");
+    expect(within(row).getByText(/in dispensa dal/).closest("p")!.textContent).not.toContain("→");
   });
 
   it("due confezioni identiche tranne la data d'ingresso restano distinguibili", async () => {

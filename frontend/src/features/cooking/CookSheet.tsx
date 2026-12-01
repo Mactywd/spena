@@ -230,11 +230,11 @@ export function CookSheet({
                           </span>
                         </>
                       )}
-                      {" · "}in dispensa dal {addedOn(item)}
+                      {" · "}<span className="whitespace-nowrap">in dispensa dal {addedOn(item)}</span>
                       {expiry && (
                         <>
                           {" · "}
-                          <span className={item.expiry ? "font-medium text-expiry" : undefined}>{expiry}</span>
+                          <span className={item.expiry ? "whitespace-nowrap font-medium text-expiry" : "whitespace-nowrap"}>{expiry}</span>
                         </>
                       )}
                     </p>
