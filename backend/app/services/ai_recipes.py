@@ -159,7 +159,7 @@ def _clean_note(value: object) -> str | None:
     """La nota della riga: senza spazi attorno, al massimo 300 caratteri, vuota è nessuna."""
     if not isinstance(value, str):
         return None
-    return value.strip()[:NOTE_MAX] or None
+    return value.strip()[:NOTE_MAX].rstrip() or None
 
 
 def system_with_utensils(base: str, block: str | None) -> str:

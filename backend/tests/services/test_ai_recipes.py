@@ -632,6 +632,13 @@ async def test_un_tempo_null_della_variante_riprende_l_originale(db_session, ana
     assert draft.cook_minutes == 0
 
 
+async def test_un_tempo_dell_originale_fuori_scala_non_si_riprende(db_session, anagrafica):
+    originale = await _originale_con_tempi(db_session, prep=2000, cook=40)
+    risposta = {**VARIANTE, "prep_minutes": None, "cook_minutes": None}
+    draft = await draft_variant(db_session, originale, "boh", client=FakeLlm(risposta))
+    assert (draft.prep_minutes, draft.cook_minutes) == (None, 40)
+
+
 async def test_un_tempo_fuori_scala_della_variante_riprende_l_originale(db_session, anagrafica):
     originale = await _originale_con_tempi(db_session, prep=20, cook=40)
     risposta = {**VARIANTE, "prep_minutes": -5, "cook_minutes": 5000}
@@ -668,11 +675,14 @@ async def test_la_nota_si_tronca_e_si_pulisce(db_session, anagrafica):
              "note": "x" * 400},
             {"name": "pomodoro", "role": "primary", "quantity_text": "1", "category": "verdura",
              "note": "  "},
+            {"name": "sale", "role": "secondary", "quantity_text": "1", "category": "spezie",
+             "note": "x" * 299 + " " + "y" * 50},
         ],
     }
     draft = await draft_recipe(db_session, "qualcosa", client=FakeLlm(risposta))
     assert draft.ingredients[0].note == "x" * 300
     assert draft.ingredients[1].note is None
+    assert draft.ingredients[2].note == "x" * 299
 
 
 async def test_una_risposta_senza_i_campi_nuovi_vale_ancora(db_session, anagrafica):

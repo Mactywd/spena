@@ -48,6 +48,7 @@ from app.schemas.ai import DraftIngredientOut, DraftOut, DraftRequest
 from app.schemas.recipe import (
     AnchorOut,
     RecipeCreate,
+    RecipeFields,
     RecipeIngredientOut,
     RecipeOriginOut,
     RecipeOut,
@@ -426,6 +427,16 @@ async def update(
     return await _to_out(session, recipe)
 
 
+def _apply_times_and_image(recipe: Recipe, payload: RecipeFields) -> None:
+    """Tempi e foto dal modulo: un tempo si scrive solo se arriva (anche `null`);
+    `remove_image` vero toglie la foto; il resto resta com'è."""
+    for campo in ("prep_minutes", "cook_minutes"):
+        if campo in payload.model_fields_set:
+            setattr(recipe, campo, getattr(payload, campo))
+    if payload.remove_image:
+        recipe.image_url = None
+
+
 @router.put("/{recipe_id}", response_model=RecipeOut)
 async def replace(
     recipe_id: uuid.UUID, payload: RecipeReplace, session: AsyncSession = Depends(get_session)
@@ -486,12 +497,7 @@ async def replace(
         recipe.instructions = payload.instructions
         recipe.servings = payload.servings
         recipe.cost = payload.cost
-        # tempi e foto solo se il modulo li manda: un client vecchio non li tocca
-        for campo in ("prep_minutes", "cook_minutes"):
-            if campo in payload.model_fields_set:
-                setattr(recipe, campo, getattr(payload, campo))
-        if payload.remove_image:
-            recipe.image_url = None
+        _apply_times_and_image(recipe, payload)
         await adopt_import_page(session, recipe.id)
         await session.commit()
     # Le righe appena scritte non hanno l'ingrediente caricato: si rilegge la ricetta
@@ -687,11 +693,13 @@ async def _replace_untouched_ai_recipe(
             return _has_recipe()
         raise HTTPException(status.HTTP_409_CONFLICT, exc.message) from exc
     undo_change_id, recipe_id = replaced.id, replaced.recipe_id
-    # decisione 4: reparto e costo stanno fuori dall'istantanea di «Annulla», che li lascia
+    # decisione 4: reparto, costo, tempi e foto stanno fuori dall'istantanea di «Annulla»,
+    # che li lascia
     recipe = await get_recipe(session, recipe_id)
     assert recipe is not None
     recipe.category = payload.category
     recipe.cost = payload.cost
+    _apply_times_and_image(recipe, payload)
     await session.commit()
     session.expire(recipe)
     stored = await get_recipe(session, recipe_id)

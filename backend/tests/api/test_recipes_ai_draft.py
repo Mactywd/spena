@@ -70,3 +70,30 @@ async def test_la_stesura_dice_il_motivo(logged_client, monkeypatch, risposta, t
 
     assert response.status_code == 503
     assert response.json() == {"code": f"llm_{tipo.value}", "detail": LLM_FAILURE_NOTICES[tipo]}
+
+
+async def test_la_rotta_della_bozza_consegna_tempi_e_note(logged_client, monkeypatch):
+    """Il servizio vero, col trasporto finto: i tempi e la nota della riga arrivano nel JSON."""
+    import app.services.llm as llm
+    from app.core.config import get_settings
+
+    risposta = {
+        "title": "Insalata", "description": None, "instructions": "1. Condisci.",
+        "servings": 2, "cost": 1, "prep_minutes": 15, "cook_minutes": 0,
+        "ingredients": [
+            {"name": "prezzemolo", "role": "secondary", "quantity_text": "1 ciuffo",
+             "category": "spezie", "note": "tritato"},
+        ],
+    }
+    get_settings.cache_clear()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chiave-finta")
+    monkeypatch.setattr(llm, "open_client", lambda: FakeLlm(risposta))
+    try:
+        response = await logged_client.post("/api/v1/recipes/ai-draft", json={"prompt": "insalata"})
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200, response.text
+    corpo = response.json()
+    assert (corpo["prep_minutes"], corpo["cook_minutes"]) == (15, 0)
+    assert corpo["ingredients"][0]["note"] == "tritato"
