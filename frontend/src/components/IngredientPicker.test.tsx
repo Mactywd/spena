@@ -30,9 +30,9 @@ const DETERSIVO: Ingredient = {
   kind: "non_food", matched_alias: null,
 };
 
-const LATTE: Ingredient = { id: "i1", name: "latte", display_name: "Latte", category: "latticini", kind: "food", matched_alias: null  };
+const LATTE: Ingredient = { id: "i1", name: "latte", display_name: "Latte", category: "latticini", kind: "food", matched_alias: null };
 
-const LATTUGA: Ingredient = { id: "i2", name: "lattuga", display_name: "Lattuga", category: "verdura", kind: "food", matched_alias: null  };
+const LATTUGA: Ingredient = { id: "i2", name: "lattuga", display_name: "Lattuga", category: "verdura", kind: "food", matched_alias: null };
 
 describe("IngredientPicker", () => {
   it("il suggerimento dice da quale alias arriva", async () => {

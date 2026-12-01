@@ -52,14 +52,14 @@ export function OptionList({
             onClick={() => {
               if (!disabled) onPick(ingredient);
             }}
-            className="flex min-h-12 w-full items-baseline gap-3 px-3 py-2.5 text-left text-sm aria-disabled:text-ink-faint"
+            className="group flex min-h-12 w-full items-baseline gap-3 px-3 py-2.5 text-left text-sm aria-disabled:text-ink-faint"
           >
             {/* l'alias si dice solo quando il server lo manda: il nome da solo non
                 spiega perché la riga è qui. Troncato, per non allargare la pagina */}
             <span className="flex min-w-0 flex-col">
               <span className="truncate">{ingredient.display_name}</span>
               {alias && (
-                <span id={aliasId} className="truncate text-xs text-ink-soft">
+                <span id={aliasId} className="truncate text-xs text-ink-soft group-aria-disabled:text-ink-faint">
                   {`da «${alias}»`}
                 </span>
               )}

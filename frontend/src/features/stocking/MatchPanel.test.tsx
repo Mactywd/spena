@@ -11,8 +11,8 @@ const ITEM: ShoppingItem = {
   ingredient_category: null, ingredient_kind: null, status: "checked", reason: "manual",
   created_at: "2026-09-29T10:00:00Z",
 };
-const PERA: Ingredient = { id: "i7", name: "pera", display_name: "Pera", category: "frutta", kind: "food", matched_alias: null  };
-const CERA: Ingredient = { id: "i9", name: "cera", display_name: "cera", category: "casa", kind: "non_food", matched_alias: null  };
+const PERA: Ingredient = { id: "i7", name: "pera", display_name: "Pera", category: "frutta", kind: "food", matched_alias: null };
+const CERA: Ingredient = { id: "i9", name: "cera", display_name: "cera", category: "casa", kind: "non_food", matched_alias: null };
 
 type Route = (path: string, init?: RequestInit) => [unknown, number];
 
