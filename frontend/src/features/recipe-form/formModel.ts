@@ -65,6 +65,10 @@ export interface RecipeFormValues {
   // stringhe come le porzioni: vuoto è «non indicato», non uno zero
   prepMinutesText: string;
   cookMinutesText: string;
+  /** I tempi come erano al caricamento (vuoto se la ricetta è nuova): un tempo fuori scala
+   * lasciato com'è non ferma il salvataggio e non si rimanda. */
+  loadedPrepText: string;
+  loadedCookText: string;
   /** La foto che la ricetta ha ora (o quella dell'originale, in una variante); `null`
    * se non ne ha: senza, «Togli la foto» non c'è. */
   imageUrl: string | null;
@@ -82,6 +86,8 @@ export const EMPTY_FORM: RecipeFormValues = {
   instructions: "",
   prepMinutesText: "",
   cookMinutesText: "",
+  loadedPrepText: "",
+  loadedCookText: "",
   imageUrl: null,
   removeImage: false,
   lines: [],
@@ -259,6 +265,8 @@ export function valuesFromRecipe(recipe: RecipeDetail): RecipeFormValues {
     instructions: recipe.instructions,
     prepMinutesText: recipe.prep_minutes === null ? "" : String(recipe.prep_minutes),
     cookMinutesText: recipe.cook_minutes === null ? "" : String(recipe.cook_minutes),
+    loadedPrepText: recipe.prep_minutes === null ? "" : String(recipe.prep_minutes),
+    loadedCookText: recipe.cook_minutes === null ? "" : String(recipe.cook_minutes),
     imageUrl: recipe.image_url,
     removeImage: false,
     lines: recipe.ingredients.map(lineFromRecipe),
@@ -324,8 +332,12 @@ export function validationProblem(values: RecipeFormValues): string | null {
   if (servings !== "" && (Number(servings) < SERVINGS_MIN || Number(servings) > SERVINGS_MAX))
     return `Le porzioni devono stare tra ${SERVINGS_MIN} e ${SERVINGS_MAX}. Lascia il campo vuoto se non lo sai: vuoto è meglio di inventato.`;
 
-  for (const text of [values.prepMinutesText, values.cookMinutesText]) {
+  for (const [text, loaded] of [
+    [values.prepMinutesText, values.loadedPrepText],
+    [values.cookMinutesText, values.loadedCookText],
+  ]) {
     const minutes = text.trim();
+    if (minutes === loaded.trim()) continue;
     if (minutes !== "" && (!/^\d+$/.test(minutes) || Number(minutes) > MINUTES_MAX))
       return `I minuti vanno scritti come numero intero, da 0 a ${MINUTES_MAX}.`;
   }
@@ -370,6 +382,13 @@ function minutesOf(text: string): number | null {
   return minutes === "" ? null : Number(minutes);
 }
 
+/** Un tempo mai toccato e fuori da 0..1440 (l'import non ha un tetto) non si rimanda:
+ * il PUT lo lascia com'è. Uno nella scala si manda sempre. */
+function untouchedOutOfScale(text: string, loaded: string): boolean {
+  const minutes = text.trim();
+  return minutes !== "" && minutes === loaded.trim() && Number(minutes) > MINUTES_MAX;
+}
+
 export function recipeBody(values: RecipeFormValues): RecipeBody {
   const servings = values.servingsText.trim();
   const description = values.description.trim();
@@ -380,8 +399,12 @@ export function recipeBody(values: RecipeFormValues): RecipeBody {
     instructions: values.instructions,
     servings: servings === "" ? null : Number(servings),
     cost: values.cost,
-    prep_minutes: minutesOf(values.prepMinutesText),
-    cook_minutes: minutesOf(values.cookMinutesText),
+    ...(untouchedOutOfScale(values.prepMinutesText, values.loadedPrepText)
+      ? {}
+      : { prep_minutes: minutesOf(values.prepMinutesText) }),
+    ...(untouchedOutOfScale(values.cookMinutesText, values.loadedCookText)
+      ? {}
+      : { cook_minutes: minutesOf(values.cookMinutesText) }),
     // solo quando è vero: un corpo senza la chiave è quello di sempre
     ...(values.removeImage ? { remove_image: true as const } : {}),
     ingredients: savableLines(values.lines).map(lineBody),

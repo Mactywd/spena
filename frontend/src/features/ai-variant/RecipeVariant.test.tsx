@@ -371,6 +371,22 @@ describe("«Proponi di nuovo» dal modulo della variante (R8)", () => {
     expect(corpo).toMatchObject({ prep_minutes: 5, cook_minutes: 15 });
   });
 
+  it("una richiesta scritta e non riproposta non cambia source_ref", async () => {
+    const spy = stubFetch((path, init) => {
+      if (path.endsWith("/api/v1/recipes") && init?.method === "POST") return [VARIANTE, 201];
+      return undefined;
+    });
+    renderAt({ pathname: "/ricette/r1/variante", state: STATE });
+
+    await cambiaRichiesta("senza forno");
+    await userEvent.click(screen.getByRole("button", { name: "Salva la variante" }));
+
+    await vi.waitFor(() => expect(mandati(spy, "POST", "/api/v1/recipes")).toHaveLength(1));
+    const [corpo] = mandati(spy, "POST", "/api/v1/recipes");
+    expect(corpo.source_ref).toBe(sourceRef("senza basilico"));
+    expect(mandati(spy, "POST", "/ai-variant")).toHaveLength(0);
+  });
+
   it("mentre propone, il pulsante dice «Propongo…» e il modulo resta com'è", async () => {
     const spy = stubFetch();
     const normale = spy.getMockImplementation()!;

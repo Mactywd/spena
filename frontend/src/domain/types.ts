@@ -213,9 +213,10 @@ export interface RecipeBody {
   instructions: string;
   servings: number | null;
   cost: number | null;
-  /** Sempre mandati: `null` è «non indicato» e azzera il tempo salvato. */
-  prep_minutes: number | null;
-  cook_minutes: number | null;
+  /** Mandati sempre, tranne un tempo mai toccato e fuori scala (l'import non ha un tetto):
+   * senza la chiave il PUT lo lascia com'è. `null` è «non indicato» e azzera il tempo. */
+  prep_minutes?: number | null;
+  cook_minutes?: number | null;
   /** Solo quando è vero: la foto si toglie salvando. Il client non manda mai un indirizzo. */
   remove_image?: true;
   ingredients: RecipeIngredientBody[];

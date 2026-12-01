@@ -86,6 +86,23 @@ describe("i tempi", () => {
     expect(recipeBody(values)).toMatchObject({ prep_minutes: 15, cook_minutes: null });
   });
 
+  it("un tempo fuori scala già salvato non ferma il salvataggio e non si rimanda", () => {
+    const values = valuesFromRecipe({ ...DETAIL, prep_minutes: 2880, cook_minutes: 40 });
+    expect(validationProblem(values)).toBeNull();
+    const body = recipeBody(values);
+    expect(body).not.toHaveProperty("prep_minutes");
+    expect(body).toMatchObject({ cook_minutes: 40 });
+  });
+
+  it("un nuovo tempo fuori scala si rifiuta, uno in scala si manda", () => {
+    const values = valuesFromRecipe({ ...DETAIL, prep_minutes: 2880, cook_minutes: 40 });
+    const frase = "I minuti vanno scritti come numero intero, da 0 a 1440.";
+    expect(validationProblem({ ...values, prepMinutesText: "3000" })).toBe(frase);
+    const cambiato = { ...values, prepMinutesText: "30" };
+    expect(validationProblem(cambiato)).toBeNull();
+    expect(recipeBody(cambiato)).toMatchObject({ prep_minutes: 30 });
+  });
+
   it("remove_image c'è solo se la foto si toglie", () => {
     const values = valuesFromRecipe({ ...DETAIL, image_url: "https://esempio.invalid/a.jpg" });
     expect(values.imageUrl).toBe("https://esempio.invalid/a.jpg");

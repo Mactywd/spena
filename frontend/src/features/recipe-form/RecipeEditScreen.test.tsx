@@ -117,7 +117,7 @@ describe("la modifica di una ricetta (R10 §6.2)", () => {
     expect(corpo.source).toBeUndefined();
   });
 
-  it("«Togli la foto» e «Salva» mandano remove_image; senza toccarla non si manda", async () => {
+  it("un salvataggio senza toccare la foto non manda remove_image", async () => {
     const conFoto = { ...DETAIL, image_url: "https://esempio.invalid/a.jpg" };
     const spy = stubFetch((path, init) => {
       if (init?.method === "PUT") return [conFoto, 200];
