@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -13,6 +13,7 @@ import { entryBody, entryLabel, type EntryChoice } from "./entryView";
 import { PantryRow } from "./PantryRow";
 import {
   attentionCounts,
+  failedText,
   enteredNotice,
   expiringText,
   finishedText,
@@ -37,14 +38,21 @@ import type { PantryItem, PantryStatus } from "../../domain/types";
  * hanno il loro «In lista» da toccare, e quelle in scadenza, che hanno un tempo che
  * corre. In parole, e non con un pallino: un colore solo non dice niente a chi non lo
  * distingue. Gli stessi colori delle righe: il «Finito» e la scadenza di `PantryRow`. */
-function attentionNote(rows: PantryItem[]): ReactNode {
-  const { finished, expiring } = attentionCounts(rows);
-  if (finished === 0 && expiring === 0) return null;
+function attentionNote(rows: PantryItem[], failedIds: ReadonlySet<string>): ReactNode {
+  const { failed, finished, expiring } = attentionCounts(rows, failedIds);
+  if (failed === 0 && finished === 0 && expiring === 0) return null;
+  const parts: ReactNode[] = [];
+  if (failed > 0) parts.push(<span key="failed" className="font-medium text-danger">{failedText(failed)}</span>);
+  if (finished > 0) parts.push(<span key="finished" className="font-medium text-finished">{finishedText(finished)}</span>);
+  if (expiring > 0) parts.push(<span key="expiring" className="font-medium text-expiry">{expiringText(expiring)}</span>);
   return (
     <>
-      {finished > 0 && <span className="font-medium text-finished">{finishedText(finished)}</span>}
-      {finished > 0 && expiring > 0 && " · "}
-      {expiring > 0 && <span className="font-medium text-expiry">{expiringText(expiring)}</span>}
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && " · "}
+          {part}
+        </Fragment>
+      ))}
     </>
   );
 }
@@ -464,7 +472,7 @@ export function PantryScreen() {
               count={rows.length}
               collapsed={!sections.isOpen(category)}
               onToggle={() => sections.setOpen(category, !sections.isOpen(category))}
-              closedNote={attentionNote(rows)}
+              closedNote={attentionNote(rows, failedIds)}
             >
               <ul>
                 {rows.map((item) => (

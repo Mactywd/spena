@@ -1166,6 +1166,47 @@ describe("PantryScreen, i reparti che si chiudono (S15)", () => {
     expect(screen.queryByRole("link", { name: "Mela" })).toBeNull();
   });
 
+  it("un reparto chiuso dice la modifica non salvata", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let patches = 0;
+    const json = (body: unknown, status: number) => new Response(JSON.stringify(body), { status });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: unknown, init?: RequestInit) => {
+        if (init?.method === "PATCH") {
+          patches += 1;
+          return patches === 1
+            ? gate.then(() => json({ detail: "no" }, 500))
+            : Promise.resolve(json({ ...ITEMS[0], status: "low" }, 200));
+        }
+        return Promise.resolve(json(String(url).includes("/shopping-list") ? [] : ITEMS, 200));
+      })
+    );
+    renderScreen();
+    const row = (await screen.findByText("Total 0%")).closest("li")!;
+    fireEvent.click(within(row).getByRole("radio", { name: "Quasi finito" }));
+    await waitFor(() => expect(patches).toBe(1));
+    const latticini = reparto("Latticini");
+    fireEvent.click(latticini);
+    expect(latticini).toHaveAttribute("aria-expanded", "false");
+    release();
+    await waitFor(() => expect(latticini).toHaveAccessibleName(/1\s+modifica\s+non\s+salvata/));
+    expect(latticini).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(latticini);
+    const again = (await screen.findByText("Total 0%")).closest("li")!;
+    expect(await within(again).findByRole("alert")).toHaveTextContent(/non sono riuscito/i);
+
+    fireEvent.click(within(again).getByRole("radio", { name: "Quasi finito" }));
+    await waitFor(() => expect(patches).toBe(2));
+    await waitFor(() => expect(within(again).queryByRole("alert")).toBeNull());
+    fireEvent.click(latticini);
+    expect(latticini).not.toHaveAccessibleName(/non\s+salvata/);
+  });
+
   it("la voce aggiunta in un reparto chiuso lo apre prima di portarla in vista, e lo salva aperto", async () => {
     localStorage.setItem(CHIUSI, JSON.stringify(["frutta"]));
     const created = { ...ITEMS[2], id: "p9" };
