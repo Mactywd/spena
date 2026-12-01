@@ -230,7 +230,11 @@ export function ProductResolver({
           )
         }
         onNewCode={(code, suggestion) => proceedWithNewCode(step, code, suggestion)}
-        onUnlinkedCode={onRememberCode}
+        // la stessa guardia dell'esito tardivo (`resolveFrom`, `isOpen`): prima mancava qui, e
+        // un codice letto prima di «Annulla» si ricordava o si dimenticava a scanner chiuso
+        onUnlinkedCode={(code) => {
+          if (isOpen(step)) onRememberCode(code);
+        }}
         onCreateByHand={(code, lookedUp) => openProductForm("scanner", code, lookedUp)}
         onCancel={() => close(step)}
       />

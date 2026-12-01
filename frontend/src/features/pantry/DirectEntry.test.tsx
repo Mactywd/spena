@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "../../test/queryClient";
@@ -183,6 +183,44 @@ describe("DirectEntry, dal +", () => {
     await vi.waitFor(() =>
       expect(posts(spy, "/pantry")).toEqual([
         { ingredient_id: "i1", product_id: "p1", status: "available", expires_on: null, barcode: CODE },
+      ])
+    );
+  });
+
+  it("dopo «Annulla» il codice non segue il catalogo", async () => {
+    let failBarcode: () => void = () => {};
+    const spy = vi.fn((url: unknown, init?: RequestInit) => {
+      const path = String(url);
+      const json = (body: unknown, status = 200) =>
+        Promise.resolve(new Response(JSON.stringify(body), { status }));
+      if (path.endsWith("/pantry") && init?.method === "POST") return json(CREATED, 201);
+      if (path.includes("/ingredients/search")) return json([YOGURT]);
+      if (path.includes("/products/barcode/")) {
+        return new Promise<Response>((resolve) => {
+          failBarcode = () => resolve(new Response(JSON.stringify({ detail: "boom" }), { status: 500 }));
+        });
+      }
+      if (path.includes("/products/search")) return json([FAGE_SENZA_CODICE]);
+      return json([]);
+    });
+    vi.stubGlobal("fetch", spy);
+    renderEntry({ kind: "plus", text: "yog" });
+    await userEvent.click(await screen.findByRole("option", { name: "Yogurt greco" }));
+    await userEvent.click(screen.getByRole("button", { name: "Codice a barre per Yogurt greco" }));
+    await readCode(CODE);
+    await userEvent.click(screen.getByRole("button", { name: "Annulla" }));
+    await act(async () => {
+      failBarcode();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Cerca a catalogo per Yogurt greco" })
+    );
+    await userEvent.click(await screen.findByRole("option", { name: /Total 0%/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Metti in dispensa" }));
+    await vi.waitFor(() =>
+      expect(posts(spy as unknown as ReturnType<typeof stubRoutedFetch>, "/pantry")).toEqual([
+        { ingredient_id: "i1", product_id: "p1", status: "available", expires_on: null, barcode: null },
       ])
     );
   });
