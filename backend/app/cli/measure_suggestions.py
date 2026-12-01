@@ -14,7 +14,15 @@ del campionamento. Le prove nascono dall'anagrafica stessa:
 - «due lettere»: il prefisso di due lettere di ogni nome, a parte, perché lì la
   somiglianza trigram non dice quasi niente;
 - «refusi»: tre refusi sul nome intero (se ha almeno 5 lettere) e tre sui suoi primi
-  sei caratteri — una lettera che manca, due vicine scambiate, una sostituita.
+  sei caratteri (tolti gli spazi in coda: un nome come «aceto di mele» non finisce
+  con uno spazio) — una lettera che manca, due vicine scambiate, una sostituita;
+- «testo lungo»: per ogni nome di almeno 4 lettere, il nome seguito da una parola di
+  `LONGER_WORDS`;
+- «singolare/plurale»: per ogni nome di almeno 4 lettere che finisce per vocale,
+  l'ultima vocale scambiata (o↔i, a↔e): «oliva» diventa «olive».
+
+Le ultime due famiglie stanno in fondo alle prove e misurano il prezzo del taglio dove
+la bozza non guardava (§6): un testo più lungo del nome e una desinenza diversa.
 
 Ogni prova passa da `search_ingredients` (la lista di prima: lo stesso ordine e il
 taglio a dieci di sempre) e da `suggest_ingredients` (quella che l'endpoint mostra
@@ -41,7 +49,9 @@ ALIAS_SAMPLE = 150
 LIMIT = 10
 TYPO_LETTERS = "abcdefghilmnoprstuvz"
 MAX_LOST_SHOWN = 20
-FAMILIES = ("digitazione", "due lettere", "refusi")
+FAMILIES = ("digitazione", "due lettere", "refusi", "testo lungo", "singolare/plurale")
+LONGER_WORDS = ("fresco", "bio", "a pezzi", "grattugiato")
+VOWEL_SWAPS = {"o": "i", "i": "o", "a": "e", "e": "a"}
 
 
 @dataclass(frozen=True)
@@ -76,9 +86,24 @@ def typos(word: str, rng: random.Random) -> list[str]:
     return out
 
 
+def number_variants(name: str) -> list[str]:
+    """Singolare/plurale: l'ultima vocale dell'ultima parola scambiata (o↔i, a↔e).
+    Zero prove sotto le 4 lettere o se il nome non finisce per una di quelle vocali."""
+    if len(name) < 4 or name[-1] not in VOWEL_SWAPS:
+        return []
+    return [name[:-1] + VOWEL_SWAPS[name[-1]]]
+
+
+def longer_texts(name: str, rng: random.Random) -> list[str]:
+    """Il nome seguito da una parola di `LONGER_WORDS`: zero prove sotto le 4 lettere."""
+    if len(name) < 4:
+        return []
+    return [f"{name} {rng.choice(LONGER_WORDS)}"]
+
+
 def build_probes(catalog: list[CatalogEntry], rng: random.Random) -> list[Probe]:
     """Le prove, nell'ordine in cui il seme le rende ripetibili: prima i nomi, poi il
-    campione di alias, poi i refusi. `catalog` va passato già ordinato per nome."""
+    campione di alias, poi i refusi, in fondo le due famiglie nuove. `catalog` va passato già ordinato per nome."""
     probes: list[Probe] = []
     for entry in catalog:
         name = entry.name
@@ -98,7 +123,12 @@ def build_probes(catalog: list[CatalogEntry], rng: random.Random) -> list[Probe]
         if len(entry.name) >= 5:
             probes += [Probe("refusi", t, entry.id) for t in typos(entry.name, rng)]
         if len(entry.name) > 6:
-            probes += [Probe("refusi", t, entry.id) for t in typos(entry.name[:6], rng)]
+            # senza lo spazio in coda: «aceto » darebbe refusi che finiscono con uno spazio
+            head = entry.name[:6].rstrip()
+            probes += [Probe("refusi", t, entry.id) for t in typos(head, rng)]
+    for entry in catalog:
+        probes += [Probe("testo lungo", t, entry.id) for t in longer_texts(entry.name, rng)]
+        probes += [Probe("singolare/plurale", t, entry.id) for t in number_variants(entry.name)]
     return probes
 
 
@@ -169,11 +199,15 @@ def format_report(stats: dict[str, FamilyStats]) -> str:
     return "\n".join(lines)
 
 
+async def begin_read_only(session: AsyncSession) -> None:
+    """La prima istruzione della transazione: da qui in poi Postgres rifiuta ogni
+    scrittura, qualunque cosa faccia il codice sotto."""
+    await session.execute(text("SET TRANSACTION READ ONLY"))
+
+
 async def main() -> int:
     async with SessionLocal() as session:
-        # la prima istruzione della transazione: da qui in poi Postgres rifiuta ogni
-        # scrittura, qualunque cosa faccia il codice sotto
-        await session.execute(text("SET TRANSACTION READ ONLY"))
+        await begin_read_only(session)
         catalog = await load_catalog(session)
         if not catalog:
             print("L'anagrafica è vuota: niente da misurare. Semina prima (python -m app.cli.seed).")
