@@ -55,7 +55,11 @@ export function PackageRow({
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1 break-words">
           <p className="text-sm font-medium">Confezione {index}</p>
-          {resolution && <ResolutionNote resolution={resolution} />}
+          {resolution ? (
+            <ResolutionNote resolution={resolution} />
+          ) : (
+            <p className="text-xs text-ink-soft">Senza una scelta non entra in dispensa.</p>
+          )}
         </div>
         <ResolutionButtons
           name={which}

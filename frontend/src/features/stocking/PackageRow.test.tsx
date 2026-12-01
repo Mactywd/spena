@@ -59,4 +59,16 @@ describe("PackageRow", () => {
     );
     expect(onFocusReturned).toHaveBeenCalled();
   });
+
+  it("senza scelta dice che non entra in dispensa", () => {
+    renderPackage();
+    expect(screen.getByText("Senza una scelta non entra in dispensa.")).toBeDefined();
+    expect(screen.queryByText("Sfuso")).toBeNull();
+  });
+
+  it("con una scelta la frase non c'è, e c'è la scelta", () => {
+    renderPackage({ resolution: { kind: "loose" } });
+    expect(screen.queryByText("Senza una scelta non entra in dispensa.")).toBeNull();
+    expect(screen.getByText("Sfuso")).toBeDefined();
+  });
 });
