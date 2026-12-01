@@ -147,10 +147,8 @@ async def test_la_variante_parte_con_la_foto_e_i_tempi_dell_originale(
     originale.cook_minutes = 15
     await db_session.flush()
 
-    # mandati dal client si ignorano: `RecipeCreate` non li dichiara
-    corpo = corpo_variante(
-        cucina, originale.id, image_url="https://altrove.invalid/altra.jpg", prep_minutes=1
-    )
+    # un indirizzo di foto mandato dal client si ignora: `RecipeCreate` non lo dichiara
+    corpo = corpo_variante(cucina, originale.id, image_url="https://altrove.invalid/altra.jpg")
     risposta = await logged_client.post("/api/v1/recipes", json=corpo)
 
     assert risposta.status_code == 201
@@ -329,3 +327,30 @@ async def test_la_proposta_senza_sessione_e_rifiutata(client, originale):
         f"/api/v1/recipes/{originale.id}/ai-variant", json={"prompt": "senza basilico"}
     )
     assert risposta.status_code == 401
+
+
+async def test_la_variante_prende_i_tempi_del_modulo_e_toglie_la_foto(
+    logged_client, db_session, cucina, originale
+):
+    originale.image_url = "https://esempio.invalid/pasta.jpg"
+    originale.prep_minutes = 10
+    originale.cook_minutes = 15
+    await db_session.flush()
+
+    corpo = corpo_variante(cucina, originale.id, cook_minutes=0, remove_image=True)
+    risposta = await logged_client.post("/api/v1/recipes", json=corpo)
+
+    assert risposta.status_code == 201, risposta.text
+    variante = risposta.json()
+    assert (variante["image_url"], variante["prep_minutes"], variante["cook_minutes"]) == (
+        None, 10, 0,
+    )
+
+
+async def test_una_ricetta_nuova_prende_i_tempi_mandati_e_nessuna_foto(logged_client, cucina):
+    corpo = corpo_variante(cucina, uuid.uuid4(), prep_minutes=5, cook_minutes=20)
+    corpo.pop("derived_from_id")
+    risposta = await logged_client.post("/api/v1/recipes", json=corpo)
+    assert risposta.status_code == 201, risposta.text
+    nuova = risposta.json()
+    assert (nuova["image_url"], nuova["prep_minutes"], nuova["cook_minutes"]) == (None, 5, 20)

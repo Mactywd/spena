@@ -486,6 +486,12 @@ async def replace(
         recipe.instructions = payload.instructions
         recipe.servings = payload.servings
         recipe.cost = payload.cost
+        # tempi e foto solo se il modulo li manda: un client vecchio non li tocca
+        for campo in ("prep_minutes", "cook_minutes"):
+            if campo in payload.model_fields_set:
+                setattr(recipe, campo, getattr(payload, campo))
+        if payload.remove_image:
+            recipe.image_url = None
         await adopt_import_page(session, recipe.id)
         await session.commit()
     # Le righe appena scritte non hanno l'ingrediente caricato: si rilegge la ricetta
@@ -577,8 +583,10 @@ async def create(
     # correggeva la variante) non ferma il salvataggio: la variante nasce senza legame.
     # Rifiutarla butterebbe il lavoro, e dal modulo il legame non si toglie — sarebbe un
     # vicolo cieco. Un'originale eliminata c'è ancora, e tiene il legame.
-    # E la variante parte con la foto e i tempi dell'originale (deciso da Mattia il
-    # 2026-10-13: «Sì, copiali»): li copia qui il server, perché il modulo non li ha.
+    # La variante parte con la foto e i tempi dell'originale (Mattia, 2026-10-13: «Sì,
+    # copiali»), li copia qui il server. Decisione 3 (2026-11-23): un tempo che il modulo
+    # manda vince su quello copiato (lo propone l'AI, lo corregge Mattia). Decisione 2: la
+    # foto non si sceglie, si toglie soltanto, con `remove_image`.
     derived_from_id, copied = None, VariantCopy()
     if payload.derived_from_id is not None:
         found = await variant_copy(session, payload.derived_from_id)
@@ -594,9 +602,15 @@ async def create(
             cost=payload.cost,
             category=payload.category,
             derived_from_id=derived_from_id,
-            image_url=copied.image_url,
-            prep_minutes=copied.prep_minutes,
-            cook_minutes=copied.cook_minutes,
+            image_url=None if payload.remove_image else copied.image_url,
+            prep_minutes=(
+                payload.prep_minutes if "prep_minutes" in payload.model_fields_set
+                else copied.prep_minutes
+            ),
+            cook_minutes=(
+                payload.cook_minutes if "cook_minutes" in payload.model_fields_set
+                else copied.cook_minutes
+            ),
             in_book=meal is None,
         )
         if meal is not None:

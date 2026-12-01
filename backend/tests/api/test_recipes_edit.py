@@ -345,3 +345,40 @@ async def test_r12_un_nome_nuovo_che_e_un_non_alimentare_si_rifiuta_con_la_frase
     assert risposta.status_code == 422
     assert "non è un alimento" in risposta.json()["detail"]
     assert await _nomi(logged_client, ricetta["id"]) == {"pasta", "pomodoro", "aglio"}
+
+
+async def test_il_put_senza_i_campi_nuovi_non_tocca_tempi_e_foto(logged_client, cucina, importata):
+    ricetta, _ = importata
+    risposta = await _modifica(logged_client, ricetta.id, _corpo(cucina))
+    assert risposta.status_code == 200, risposta.text
+    dopo = risposta.json()
+    assert (dopo["image_url"], dopo["prep_minutes"], dopo["cook_minutes"]) == (
+        "https://esempio.invalid/spaghetti.jpg", 10, 15,
+    )
+
+
+async def test_il_put_scrive_i_tempi(logged_client, cucina, importata):
+    ricetta, _ = importata
+    corpo = _corpo(cucina, prep_minutes=10, cook_minutes=None)
+    risposta = await _modifica(logged_client, ricetta.id, corpo)
+    assert risposta.status_code == 200, risposta.text
+    dopo = risposta.json()
+    assert (dopo["prep_minutes"], dopo["cook_minutes"]) == (10, None)
+    assert dopo["image_url"] == "https://esempio.invalid/spaghetti.jpg"
+
+
+async def test_il_put_toglie_la_foto(logged_client, cucina, importata):
+    ricetta, _ = importata
+    risposta = await _modifica(logged_client, ricetta.id, _corpo(cucina, remove_image=True))
+    assert risposta.status_code == 200, risposta.text
+    dopo = risposta.json()
+    assert dopo["image_url"] is None
+    assert (dopo["prep_minutes"], dopo["cook_minutes"]) == (10, 15)
+
+
+async def test_un_tempo_fuori_scala_e_422(logged_client, cucina, importata):
+    ricetta, _ = importata
+    for campo in ("prep_minutes", "cook_minutes"):
+        for valore in (1441, -1):
+            risposta = await _modifica(logged_client, ricetta.id, _corpo(cucina, **{campo: valore}))
+            assert risposta.status_code == 422, (campo, valore)
