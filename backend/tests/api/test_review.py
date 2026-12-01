@@ -156,3 +156,22 @@ async def test_gli_alimenti_da_controllare(db_session, logged_client):
     elenco = (await logged_client.get("/api/v1/review/foods")).json()
     assert [voce["ingredient_name"] for voce in elenco] == ["manzo"]
     assert (await logged_client.get("/api/v1/review/counts")).json()["foods"] == 1
+
+
+async def test_una_voce_su_un_non_alimentare_non_si_rivede(db_session, logged_client, sostituto):
+    detersivo = await _ingrediente(db_session, "detersivo", IngredientCategory.CASA)
+    await repo.store_ai_answer(
+        db_session, detersivo.id, SALATO,
+        Answer(SubstitutionVerdict.SUBSTITUTES, ((sostituto.id, None),)),
+    )
+
+    elenco = await logged_client.get("/api/v1/review/substitutes")
+    conti = await logged_client.get("/api/v1/review/counts")
+
+    assert elenco.json() == {"total": 0, "voices": []}
+    assert conti.json()["substitutes"] == 0
+
+
+async def test_le_rotte_di_revisione_chiedono_l_accesso(client):
+    for percorso in ("counts", "substitutes", "foods"):
+        assert (await client.get(f"/api/v1/review/{percorso}")).status_code == 401

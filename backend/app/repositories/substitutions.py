@@ -360,6 +360,7 @@ async def ai_voices_to_review(
             .where(
                 IngredientSubstitution.recipe_id.is_(None),
                 IngredientSubstitution.decided_by == DecidedBy.AI,
+                Ingredient.kind == IngredientKind.FOOD,
                 or_(
                     IngredientSubstitution.verdict != SubstitutionVerdict.SUBSTITUTES,
                     food_option,

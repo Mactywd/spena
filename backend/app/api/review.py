@@ -35,7 +35,14 @@ async def _foods_to_check(session: AsyncSession) -> list[ReviewFoodOut]:
     Una query e il filtro in Python: la regola sta in un posto solo, `food_fits_category`.
     """
     rows = await session.execute(
-        select(Ingredient.id, Ingredient.name, Ingredient.category, CiqualFood)
+        select(
+            Ingredient.id,
+            Ingredient.name,
+            Ingredient.category,
+            CiqualFood.code,
+            CiqualFood.name_fr,
+            CiqualFood.group_fr,
+        )
         .join(IngredientNutrition, IngredientNutrition.ingredient_id == Ingredient.id)
         .join(CiqualFood, CiqualFood.code == IngredientNutrition.ciqual_code)
         .where(IngredientNutrition.decided_by == NutritionDecider.AI)
@@ -46,16 +53,16 @@ async def _foods_to_check(session: AsyncSession) -> list[ReviewFoodOut]:
             ingredient_id=ingredient_id,
             ingredient_name=name,
             category=category,
-            food=CiqualFoodOut.model_validate(food),
+            food=CiqualFoodOut(code=code, name_fr=name_fr, group_fr=group_fr),
         )
-        for ingredient_id, name, category, food in rows
-        if food_fits_category(category, food.group_fr) is False
+        for ingredient_id, name, category, code, name_fr, group_fr in rows
+        if food_fits_category(category, group_fr) is False
     ]
 
 
 @router.get("/counts", response_model=ReviewCountsOut)
 async def counts(session: AsyncSession = Depends(get_session)) -> ReviewCountsOut:
-    # il totale delle voci è lo stesso insieme dell'elenco; una riga sola basta a leggerlo
+    # il totale delle voci legge lo stesso insieme dell'elenco, senza caricarne le righe
     total, _ = await ai_voices_to_review(session, 0, 0)
     return ReviewCountsOut(substitutes=total, foods=len(await _foods_to_check(session)))
 

@@ -25,6 +25,7 @@ def test_ogni_gruppo_della_tabella_esiste_nel_file_vero():
         ("latticini", "viandes crues", False),
         ("carne", "viandes crues", True),
         ("verdura", "légumes", True),
+        ("legumi", "légumes", True),
         ("frutta", "légumes", False),
         ("altro", "viandes cuites", None),
         ("condimenti", "poissons crus", None),

@@ -69,7 +69,7 @@ CHECKED_GROUPS: Mapping[str, frozenset[str]] = {
             "barres céréalières",
         }
     ),
-    "legumi": frozenset({"légumineuses"}),
+    "legumi": frozenset({"légumineuses", "légumes"}),
     "bevande": frozenset({"boissons sans alcool", "boisson alcoolisées", "eaux"}),
 }
 
