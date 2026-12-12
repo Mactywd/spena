@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload
 
 from app.db.models.pantry import PantryItem
 from app.db.models.shopping import ShoppingListItem, ShoppingReason, ShoppingStatus
-from app.repositories.pantry import stock_one
+from app.repositories.pantry import clean_note, stock_one
 from app.services.ingredient_match import exact_ingredient
 
 
@@ -154,6 +154,17 @@ async def patch_item(
     return item
 
 
+async def set_note(session: AsyncSession, item_id: uuid.UUID, note: str | None) -> ShoppingListItem:
+    """La nota della voce di lista, ripulita come quella della dispensa (`clean_note`)."""
+    item = await session.get(ShoppingListItem, item_id)
+    if item is None:
+        raise KeyError(item_id)
+    item.note = clean_note(note)
+    await session.flush()
+    await session.refresh(item, ["ingredient"])
+    return item
+
+
 async def stock_items(session: AsyncSession, entries: list[StockEntry]) -> list[PantryItem]:
     """Dalla lista spuntata alla dispensa, tutto dentro una sola transazione.
 
@@ -169,9 +180,12 @@ async def stock_items(session: AsyncSession, entries: list[StockEntry]) -> list[
         # una confezione: la voce e poi il codice, nell'ordine che è la guardia di S8
         # (stock_one). Più righe possono avere la stessa voce (S3 §10.2): la voce si
         # chiude alla prima, e alle altre non cambia niente
+        # la nota della lista passa alla dispensa (Mattia, 2026-12-12: «pere (4)»
+        # comprate sono «Pera (4)» in dispensa); a ogni confezione della voce, perché
+        # nessuna è più sua delle altre
         item = await stock_one(
             session, ingredient_id=entry.ingredient_id, product_id=entry.product_id,
-            expires_on=entry.expires_on, barcode=entry.barcode,
+            note=shopping_item.note, expires_on=entry.expires_on, barcode=entry.barcode,
         )
         shopping_item.ingredient_id = entry.ingredient_id
         shopping_item.status = ShoppingStatus.DONE

@@ -11,7 +11,7 @@ import type { ShoppingItem } from "../../domain/types";
 function item(over: Partial<ShoppingItem> & Pick<ShoppingItem, "id" | "raw_text">): ShoppingItem {
   return {
     ingredient_id: null, ingredient_name: null, ingredient_category: null, ingredient_kind: null,
-    status: "pending", reason: "manual", created_at: "2026-09-28T10:00:00Z", ...over,
+    status: "pending", reason: "manual", note: null, created_at: "2026-09-28T10:00:00Z", ...over,
   };
 }
 
@@ -106,6 +106,20 @@ describe("ShoppingListScreen", () => {
     renderScreen();
     await userEvent.click(await screen.findByRole("checkbox", { name: "pomodoro" }));
     await waitFor(() => expect(patchesOf(spy)).toEqual([["/shopping-list/s1", { status: "checked" }]]));
+  });
+
+  // CLAUDE.md, lezione 1: `ListRow.test.tsx` prova un `onNote` finto; qui la PATCH vera
+  it("la nota scritta su una voce manda una PATCH con la nota, per la voce giusta", async () => {
+    const spy = stubRoutedFetch((_path, init) =>
+      init?.method === "PATCH" ? [{ ...ITEMS[1], note: "4" }, 200] : [ITEMS, 200]
+    );
+    renderScreen();
+    // il tasto menu (o il destro) apre la nota senza timer: il gesto lo prova ListRow
+    fireEvent.contextMenu(await screen.findByRole("checkbox", { name: "pomodoro" }));
+    const field = screen.getByLabelText(/^Nota per /);
+    fireEvent.change(field, { target: { value: "4" } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(patchesOf(spy)).toEqual([["/shopping-list/s1", { note: "4" }]]));
   });
 
   it("la ✕ toglie la voce e l'avviso offre «Annulla», che la rimette da comprare", async () => {

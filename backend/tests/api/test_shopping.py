@@ -49,6 +49,65 @@ async def test_checking_an_item_stamps_the_time(logged_client, ingredienti):
     assert patched.json()["status"] == "checked"
 
 
+async def test_la_nota_della_voce_si_scrive_ripulita_e_si_cancella(logged_client, ingredienti):
+    """La nota della lista (2026-12-12, «pere», tenuto premuto, «4»): per presenza come
+    in dispensa — gli spazi ai bordi non restano, `null` e una nota vuota la tolgono, e
+    lo stato non si muove."""
+    created = await logged_client.post("/api/v1/shopping-list", json={"raw_text": "pere"})
+    url = f"/api/v1/shopping-list/{created.json()['id']}"
+    assert created.json()["note"] is None
+
+    scritta = await logged_client.patch(url, json={"note": " 4  "})
+    assert scritta.status_code == 200
+    assert scritta.json()["note"] == "4"
+    assert scritta.json()["status"] == "pending"
+
+    assert (await logged_client.get("/api/v1/shopping-list")).json()[0]["note"] == "4"
+    assert (await logged_client.patch(url, json={"note": None})).json()["note"] is None
+    await logged_client.patch(url, json={"note": "4"})
+    assert (await logged_client.patch(url, json={"note": "  "})).json()["note"] is None
+
+
+async def test_spuntare_non_tocca_la_nota(logged_client, ingredienti):
+    """Una PATCH che non nomina `note` la lascia com'è: spuntare in corsia non deve
+    cancellare il «4» scritto a casa."""
+    created = await logged_client.post("/api/v1/shopping-list", json={"raw_text": "mela"})
+    url = f"/api/v1/shopping-list/{created.json()['id']}"
+    await logged_client.patch(url, json={"note": "4"})
+    spuntata = await logged_client.patch(url, json={"status": "checked"})
+    assert spuntata.json()["note"] == "4"
+
+
+async def test_una_nota_di_lista_troppo_lunga_e_un_422(logged_client):
+    created = await logged_client.post("/api/v1/shopping-list", json={"raw_text": "pere"})
+    risposta = await logged_client.patch(f"/api/v1/shopping-list/{created.json()['id']}",
+                                         json={"note": "x" * 301})
+    assert risposta.status_code == 422
+
+
+async def test_la_nota_della_lista_passa_in_dispensa(logged_client, db_session, ingredienti):
+    """Deciso da Mattia il 2026-12-12: «pere (4)» comprate sono «Pera (4)» in dispensa.
+    Una voce senza nota entra senza nota."""
+    mela_item = ShoppingListItem(raw_text="mele", ingredient_id=ingredienti["mela"].id,
+                                 status=ShoppingStatus.CHECKED, reason=ShoppingReason.MANUAL,
+                                 note="4")
+    yogurt_item = ShoppingListItem(raw_text="yogurt", ingredient_id=ingredienti["yogurt"].id,
+                                   status=ShoppingStatus.CHECKED, reason=ShoppingReason.MANUAL)
+    db_session.add_all([mela_item, yogurt_item])
+    await db_session.flush()
+
+    response = await logged_client.post("/api/v1/shopping-list/stock", json={"entries": [
+        {"shopping_item_id": str(mela_item.id), "ingredient_id": str(ingredienti["mela"].id)},
+        {"shopping_item_id": str(yogurt_item.id),
+         "ingredient_id": str(ingredienti["yogurt"].id)},
+    ]})
+    assert response.status_code == 201
+
+    pantry = {p.ingredient_id: p for p in (await db_session.execute(select(PantryItem))).scalars()}
+    assert pantry[ingredienti["mela"].id].note == "4"
+    assert pantry[ingredienti["yogurt"].id].note is None
+
+
 async def test_stocking_creates_pantry_items_and_closes_list_entries(
     logged_client, db_session, ingredienti
 ):

@@ -85,6 +85,9 @@ export interface ShoppingItem {
   ingredient_kind: "food" | "non_food" | null;
   status: "pending" | "checked" | "done" | "archived";
   reason: "manual" | "finished_while_cooking" | "low_while_cooking";
+  /** La nota della voce, scritta tenendola premuta: testo libero, «4». Sistemando la
+   * spesa passa alla voce di dispensa. */
+  note: string | null;
   created_at: string;
 }
 

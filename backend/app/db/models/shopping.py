@@ -49,5 +49,9 @@ class ShoppingListItem(UUIDMixin, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # La nota della voce (Mattia, 2026-12-12: «pere», tenuto premuto, «4»). Testo libero
+    # che nessuna regola legge; sistemando la spesa passa alla voce di dispensa
+    # (`stock_items`), dove ha la stessa colonna e la stessa misura.
+    note: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     ingredient: Mapped["Ingredient | None"] = relationship(lazy="joined")

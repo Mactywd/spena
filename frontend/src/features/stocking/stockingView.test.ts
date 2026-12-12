@@ -6,7 +6,7 @@ function item(id: string, ingredientId: string | null): ShoppingItem {
   return {
     id, raw_text: id, ingredient_id: ingredientId, ingredient_name: ingredientId ? id : null,
     ingredient_category: ingredientId ? "altro" : null, ingredient_kind: ingredientId ? "food" : null,
-    status: "checked", reason: "manual", created_at: "2026-09-29T10:00:00Z",
+    status: "checked", reason: "manual", note: null, created_at: "2026-09-29T10:00:00Z",
   };
 }
 

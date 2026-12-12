@@ -9,7 +9,7 @@ import type { Ingredient, ShoppingItem } from "../../domain/types";
 const ITEM: ShoppingItem = {
   id: "s3", raw_text: "cera per pavimenti", ingredient_id: null, ingredient_name: null,
   ingredient_category: null, ingredient_kind: null, status: "checked", reason: "manual",
-  created_at: "2026-09-29T10:00:00Z",
+  note: null, created_at: "2026-09-29T10:00:00Z",
 };
 const PERA: Ingredient = { id: "i7", name: "pera", display_name: "Pera", category: "frutta", kind: "food" };
 const CERA: Ingredient = { id: "i9", name: "cera", display_name: "cera", category: "casa", kind: "non_food" };

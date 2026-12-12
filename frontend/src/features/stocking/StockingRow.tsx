@@ -87,7 +87,11 @@ export function StockingRow({
         <div className="min-w-0 flex-1 break-words">
           {/* la maiuscola solo a video, come in Lista (Mattia, 2026-10-13); `name` resta
               com'è scritto per i nomi accessibili qui sotto, che lo mettono in una frase */}
-          <p className="font-medium">{capitalizeFirst(name)}</p>
+          <p className="font-medium">
+            {capitalizeFirst(name)}
+            {/* la nota della lista, da leggere mentre si sistema: «Pere (4)» */}
+            {item.note && <span className="font-normal text-ink-soft"> ({item.note})</span>}
+          </p>
           {resolution && <ResolutionNote resolution={resolution} />}
         </div>
         {resolution ? (

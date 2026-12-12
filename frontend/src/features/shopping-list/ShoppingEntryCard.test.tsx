@@ -7,7 +7,7 @@ import type { ShoppingItem } from "../../domain/types";
 function item(id: string, status: ShoppingItem["status"]): ShoppingItem {
   return {
     id, raw_text: id, ingredient_id: null, ingredient_name: null, ingredient_category: null,
-    ingredient_kind: null, status, reason: "manual", created_at: "2026-09-28T10:00:00Z",
+    ingredient_kind: null, status, reason: "manual", note: null, created_at: "2026-09-28T10:00:00Z",
   };
 }
 

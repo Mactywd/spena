@@ -6,7 +6,7 @@ function item(id: string, category: string | null, status: ShoppingItem["status"
   return {
     id, raw_text: id, ingredient_id: category ? `i-${id}` : null, ingredient_name: category ? id : null,
     ingredient_category: category, ingredient_kind: category ? "food" : null, status,
-    reason: "manual", created_at: "2026-09-28T10:00:00Z",
+    reason: "manual", note: null, created_at: "2026-09-28T10:00:00Z",
   };
 }
 

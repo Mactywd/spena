@@ -8,7 +8,7 @@ import type { Product, ShoppingItem } from "../../domain/types";
 const MELE: ShoppingItem = {
   id: "s2", raw_text: "mele", ingredient_id: "i2", ingredient_name: "mela",
   ingredient_category: "frutta", ingredient_kind: "food", status: "checked", reason: "manual",
-  created_at: "2026-09-29T10:00:00Z",
+  note: null, created_at: "2026-09-29T10:00:00Z",
 };
 const STRANA: ShoppingItem = {
   ...MELE, id: "s3", raw_text: "cosa strana", ingredient_id: null, ingredient_name: null,
@@ -51,6 +51,11 @@ function ExpiryHarness() {
 }
 
 describe("StockingRow", () => {
+  it("la nota della lista si legge accanto al nome, mentre si sistema: «Mele (4)»", () => {
+    renderRow({ item: { ...MELE, note: "4" } });
+    expect(screen.getByText("(4)", { exact: false }).textContent).toBe(" (4)");
+  });
+
   it("una voce da scegliere ha le tre icone in un gruppo con un nome, e ognuna fa la sua", async () => {
     const { onOpen, onLoose } = renderRow();
     const toolbar = screen.getByRole("toolbar", { name: "Come entra in dispensa: mele" });

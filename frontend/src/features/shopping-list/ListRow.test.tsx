@@ -1,24 +1,25 @@
-import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ListRow } from "./ListRow";
 import type { ShoppingItem } from "../../domain/types";
 
 const BASE: ShoppingItem = {
   id: "s1", raw_text: "Total 0%", ingredient_id: "i2", ingredient_name: "yogurt greco",
   ingredient_category: "latticini", ingredient_kind: "food", status: "pending",
-  reason: "manual", created_at: "2026-09-28T10:00:00Z",
+  reason: "manual", note: null, created_at: "2026-09-28T10:00:00Z",
 };
 
 function renderRow(over: Partial<ShoppingItem> = {}, props: { busy?: boolean; failed?: boolean } = {}) {
   const onToggle = vi.fn();
   const onRemove = vi.fn();
+  const onNote = vi.fn().mockResolvedValue(undefined);
   render(
     <ul>
       <ListRow item={{ ...BASE, ...over }} busy={props.busy ?? false} failed={props.failed ?? false}
-        onToggle={onToggle} onRemove={onRemove} />
+        onToggle={onToggle} onRemove={onRemove} onNote={onNote} />
     </ul>
   );
-  return { onToggle, onRemove };
+  return { onToggle, onRemove, onNote };
 }
 
 describe("ListRow", () => {
@@ -109,5 +110,78 @@ describe("ListRow", () => {
     expect(screen.queryByText("cosa verde")).toBeNull();
     expect(screen.getByRole("checkbox", { name: "cosa verde" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Togli cosa verde dalla lista" })).toBeDefined();
+  });
+});
+
+// La nota della lista (Mattia, 2026-12-12: «soprattutto per le cose in lista»). Il
+// gesto è quello della Dispensa (`useLongPress`); qui conta che stia sulla label intera
+// e che tenere premuto non spunti la voce.
+describe("ListRow, la nota", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const label = () => screen.getByText("Total 0%").closest("label")!;
+  function longPress(target: Element, ms = 500) {
+    fireEvent.pointerDown(target, { button: 0, clientX: 10, clientY: 10, pointerType: "touch" });
+    act(() => vi.advanceTimersByTime(ms));
+    fireEvent.pointerUp(target, { button: 0, clientX: 10, clientY: 10, pointerType: "touch" });
+  }
+
+  it("la nota si legge fra parentesi dopo il testo, e il nome della casella non cambia", () => {
+    renderRow({ note: "4" });
+    expect(document.querySelector("[data-note]")!.textContent).toBe(" (4)");
+    expect(screen.getByRole("checkbox", { name: "yogurt greco" })).toBeDefined();
+  });
+
+  it("spuntata, il testo si barra ma la nota no", () => {
+    renderRow({ note: "4", status: "checked" });
+    expect(screen.getByText("Total 0%").className).toContain("line-through");
+    expect((document.querySelector("[data-note]") as HTMLElement).className).not.toContain("line-through");
+  });
+
+  it("tenere premuta la voce apre il campo, Invio scrive, e la voce non si spunta", () => {
+    const { onNote, onToggle } = renderRow();
+    longPress(label());
+    // il clic che il browser manda dopo il rilascio
+    fireEvent.click(screen.getByText("Total 0%"), { detail: 1 });
+    expect(onToggle).not.toHaveBeenCalled();
+    const field = screen.getByLabelText("Nota per Total 0%");
+    fireEvent.change(field, { target: { value: "4" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onNote).toHaveBeenCalledWith("4");
+    expect(screen.queryByLabelText("Nota per Total 0%")).toBeNull();
+  });
+
+  it("un tocco breve spunta come sempre, e non apre la nota", () => {
+    const { onToggle } = renderRow();
+    longPress(label(), 200);
+    fireEvent.click(screen.getByText("Total 0%"), { detail: 1 });
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Nota per Total 0%")).toBeNull();
+  });
+
+  it("Esc non scrive e rimanda il fuoco alla casella", () => {
+    const { onNote } = renderRow({ note: "4" });
+    longPress(label());
+    const field = screen.getByLabelText("Nota per Total 0%");
+    fireEvent.change(field, { target: { value: "6" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(onNote).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "yogurt greco" }));
+  });
+
+  it("svuotare il campo cancella la nota", () => {
+    const { onNote } = renderRow({ note: "4" });
+    longPress(label());
+    const field = screen.getByLabelText("Nota per Total 0%");
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.blur(field);
+    expect(onNote).toHaveBeenCalledWith(null);
+  });
+
+  it("su una voce occupata la pressione non apre niente", () => {
+    renderRow({}, { busy: true });
+    longPress(label());
+    expect(screen.queryByLabelText("Nota per Total 0%")).toBeNull();
   });
 });

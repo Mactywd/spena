@@ -14,6 +14,7 @@ from app.repositories.shopping import (
     add_item,
     list_items,
     patch_item,
+    set_note,
     stock_items,
 )
 from app.schemas.shopping import (
@@ -39,6 +40,7 @@ def _to_out(item: ShoppingListItem) -> ShoppingItemOut:
         ingredient_kind=item.ingredient.kind if item.ingredient else None,
         status=item.status,
         reason=item.reason,
+        note=item.note,
         created_at=item.created_at,
     )
 
@@ -87,6 +89,9 @@ async def patch(
         item = await patch_item(
             session, item_id, status=payload.status, ingredient_id=payload.ingredient_id
         )
+        if "note" in payload.model_fields_set:
+            # per presenza: `{"note": null}` cancella la nota
+            item = await set_note(session, item_id, payload.note)
         await session.commit()
     except KeyError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "voce inesistente") from exc

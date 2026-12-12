@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Alert } from "../../components/ui/Alert";
 import { IngredientFigure } from "../../components/IngredientFigure";
+import { NoteField } from "../../components/NoteField";
 import { Button } from "../../components/ui/Button";
 import { StockGauge } from "../../components/ui/StockGauge";
 import { IconX } from "../../components/ui/icons";
@@ -63,15 +64,11 @@ export function PantryRow({
   const [editingExpiry, setEditingExpiry] = useState(false);
   const [editingNote, setEditingNote] = useState(false);
   const ref = useRef<HTMLLIElement>(null);
+  // dove torna il fuoco quando il campo della nota si chiude da tastiera: il nome, da
+  // dove la nota si è aperta
   const nameLink = useRef<HTMLAnchorElement>(null);
-  // le stesse due guardie della scadenza qui sotto, per la nota: Esc non scrive, e
-  // chiudendo dalla tastiera il fuoco torna al nome, da dove la nota si è aperta
-  const noteCancelled = useRef(false);
-  const refocusName = useRef(false);
   const press = useLongPress(() => {
-    if (busy) return;
-    noteCancelled.current = false;
-    setEditingNote(true);
+    if (!busy) setEditingNote(true);
   });
   const expiryButton = useRef<HTMLButtonElement>(null);
   // Esc chiude il campo senza scrivere. Se un browser mandasse un blur mentre il
@@ -90,13 +87,6 @@ export function PantryRow({
       expiryButton.current?.focus();
     }
   }, [editingExpiry]);
-
-  useEffect(() => {
-    if (!editingNote && refocusName.current) {
-      refocusName.current = false;
-      nameLink.current?.focus();
-    }
-  }, [editingNote]);
 
   useEffect(() => {
     if (reveal && ref.current) {
@@ -125,20 +115,6 @@ export function PantryRow({
     if (value === (item.expires_on ?? "")) return;
     try {
       await onExpiry(value || null);
-    } catch {
-      // il guasto lo mostra già l'`Alert` della riga
-    }
-  }
-
-  // Come la scadenza: si scrive all'uscita dal campo, e il campo chiude subito. Una
-  // nota uguale a quella di prima non manda niente; vuota la cancella.
-  async function commitNote(value: string) {
-    setEditingNote(false);
-    if (noteCancelled.current) return;
-    const note = value.trim();
-    if (note === (item.note ?? "")) return;
-    try {
-      await onNote(note || null);
     } catch {
       // il guasto lo mostra già l'`Alert` della riga
     }
@@ -210,34 +186,15 @@ export function PantryRow({
         />
       </div>
       {editingNote && (
-        <div className="pt-1 pb-2 pl-9">
-          <label htmlFor={`note-${item.id}`} className="sr-only">
-            Nota per {label}
-          </label>
-          <input
-            id={`note-${item.id}`}
-            maxLength={300}
-            enterKeyHint="done"
-            autoComplete="off"
-            autoFocus
-            disabled={busy}
-            placeholder="Una nota: 4, aperto, in freezer…"
-            defaultValue={item.note ?? ""}
-            onBlur={(event) => void commitNote(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                refocusName.current = true;
-                event.currentTarget.blur();
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                noteCancelled.current = true;
-                refocusName.current = true;
-                setEditingNote(false);
-              }
-            }}
-          />
-        </div>
+        <NoteField
+          id={`note-${item.id}`}
+          name={label}
+          note={item.note}
+          returnFocus={nameLink}
+          onSave={onNote}
+          onClose={() => setEditingNote(false)}
+          className="pt-1 pb-2 pl-9"
+        />
       )}
       {/* La scadenza ha la sua riga, larga quanto la voce: sempre allo stesso posto, e
           il campo data ha lo spazio che accanto alle tacche non avrebbe. Rientra di 36 px

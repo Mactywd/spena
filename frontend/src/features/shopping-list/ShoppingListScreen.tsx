@@ -61,6 +61,15 @@ export function ShoppingListScreen() {
     onError: (_error, item) => markFailed(item.id),
   });
 
+  // la nota della pressione prolungata, come in Dispensa: stessa forma di `toggle`
+  const note = useMutation({
+    mutationFn: ({ id, note }: { id: string; note: string | null }) =>
+      patchShoppingItem(id, { note }),
+    onMutate: ({ id }) => clearFailed(id),
+    onSuccess: invalidate,
+    onError: (_error, { id }) => markFailed(id),
+  });
+
   // L'annulla vive nell'avviso, che è dell'app e non di questo schermo: si può toccare
   // anche dopo essere passati a un'altra scheda. Per questo non è una useMutation
   // (legata al componente) ma una chiamata col queryClient dell'app, come in
@@ -124,6 +133,7 @@ export function ShoppingListScreen() {
   // `variables` tiene solo l'ultima chiamata di ogni mutazione
   const busyIds = new Set<string>();
   if (toggle.isPending) busyIds.add(toggle.variables.id);
+  if (note.isPending) busyIds.add(note.variables.id);
   if (archive.isPending) busyIds.add(archive.variables.id);
 
   return (
@@ -167,6 +177,7 @@ export function ShoppingListScreen() {
                     failed={failedIds.has(item.id)}
                     onToggle={() => toggle.mutate(item)}
                     onRemove={() => archive.mutate(item)}
+                    onNote={(text) => note.mutateAsync({ id: item.id, note: text })}
                   />
                 ))}
               </ul>

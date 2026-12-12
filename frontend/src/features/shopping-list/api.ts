@@ -17,7 +17,8 @@ export function addShoppingItem(rawText: string, ingredientId?: string) {
 
 export function patchShoppingItem(
   id: string,
-  body: { status?: string; ingredient_id?: string }
+  /** `note: null` cancella la nota, come in Dispensa */
+  body: { status?: string; ingredient_id?: string; note?: string | null }
 ) {
   return apiFetch<ShoppingItem>(`/shopping-list/${id}`, {
     method: "PATCH",

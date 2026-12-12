@@ -102,7 +102,10 @@ in the note under D1 of `docs/prossimi-passi.md`; read it before citing this col
 as a precedent. Nor is `pantry_items.note` an exception, though Mattia writes counts
 in it (2026-12-12: hold «pere» down, type «4», the row reads «Pere (4)»): it is free
 text the user keeps, shown in brackets and read by no rule, query or prompt, so the
-app never claims to know how many there are.
+app never claims to know how many there are. The list has the same column
+(`shopping_list_items.note`, same gesture, `NoteField` and `useLongPress` shared), and
+stocking copies it onto every pantry item the list entry becomes (decided by Mattia
+the same day).
 
 The rule narrows to exactly that (decided 2026-09-17, built since): recipes — and
 only recipes — carry structured quantities too. A recipe ingredient has

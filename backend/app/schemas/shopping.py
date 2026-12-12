@@ -15,6 +15,7 @@ class ShoppingItemOut(BaseModel):
     ingredient_kind: str | None
     status: str
     reason: str
+    note: str | None
     created_at: datetime
 
 
@@ -34,6 +35,8 @@ class ShoppingItemCreate(BaseModel):
 class ShoppingItemPatch(BaseModel):
     status: ShoppingStatus | None = None
     ingredient_id: uuid.UUID | None = None
+    # letta per presenza, come in `PantryItemPatch`: `null` o vuota la cancellano
+    note: str | None = Field(default=None, max_length=300)
 
 
 class StockEntryIn(BaseModel):
