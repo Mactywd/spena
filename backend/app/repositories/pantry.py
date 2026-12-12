@@ -175,6 +175,20 @@ async def set_expiry(
     return item
 
 
+async def set_note(session: AsyncSession, item_id: uuid.UUID, note: str | None) -> PantryItem:
+    """La nota di questa voce, ripulita: gli spazi ai bordi non si salvano, e una nota
+    vuota è nessuna nota — così «( )» non compare mai accanto a un nome.
+
+    Come la scadenza, non tocca `status_changed_at`: non è un cambio di stato.
+    """
+    item = await session.get(PantryItem, item_id)
+    if item is None:
+        raise KeyError(item_id)
+    item.note = (note or "").strip() or None
+    await session.flush()
+    return item
+
+
 async def archive_item(session: AsyncSession, item_id: uuid.UUID) -> PantryItem:
     item = await session.get(PantryItem, item_id)
     if item is None:

@@ -450,6 +450,53 @@ async def test_patch_scrive_la_scadenza(logged_client, db_session, dispensa):
     assert risposta.json()["expires_on"] == "2026-09-28"
 
 
+async def test_patch_scrive_la_nota_ripulita(logged_client, db_session, dispensa):
+    """La nota della pressione prolungata (2026-12-12): gli spazi ai bordi non restano,
+    e lo stato e la data non si muovono."""
+    from datetime import date
+
+    item = PantryItem(ingredient_id=dispensa["pomodoro"].id, status=PantryStatus.LOW,
+                      expires_on=date(2026, 12, 20))
+    db_session.add(item)
+    await db_session.flush()
+    await db_session.commit()
+
+    risposta = await logged_client.patch(f"/api/v1/pantry/{item.id}", json={"note": "  4 "})
+
+    assert risposta.status_code == 200
+    corpo = risposta.json()
+    assert corpo["note"] == "4"
+    assert corpo["status"] == "low"
+    assert corpo["expires_on"] == "2026-12-20"
+
+
+async def test_patch_cancella_la_nota_con_null_o_vuota(logged_client, db_session, dispensa):
+    """Per presenza, come la scadenza: `null` cancella, e una nota di soli spazi è
+    nessuna nota — non un «( )» accanto al nome."""
+    item = PantryItem(ingredient_id=dispensa["pomodoro"].id, status=PantryStatus.AVAILABLE,
+                      note="4")
+    db_session.add(item)
+    await db_session.flush()
+    await db_session.commit()
+    url = f"/api/v1/pantry/{item.id}"
+
+    assert (await logged_client.patch(url, json={"note": None})).json()["note"] is None
+    await logged_client.patch(url, json={"note": "4"})
+    assert (await logged_client.patch(url, json={"note": "   "})).json()["note"] is None
+
+
+async def test_patch_rifiuta_una_nota_troppo_lunga(logged_client, db_session, dispensa):
+    """La colonna è di 300 caratteri: oltre è un 422, non un 500 di Postgres."""
+    item = PantryItem(ingredient_id=dispensa["pomodoro"].id, status=PantryStatus.AVAILABLE)
+    db_session.add(item)
+    await db_session.flush()
+    await db_session.commit()
+
+    risposta = await logged_client.patch(f"/api/v1/pantry/{item.id}", json={"note": "x" * 301})
+
+    assert risposta.status_code == 422
+
+
 async def test_patch_vuota_resta_un_400(logged_client, db_session, dispensa):
     """Il campo nuovo non deve trasformare «non hai chiesto niente» in un successo
     muto: un corpo `{}` non nomina `expires_on`, quindi non è una cancellazione."""

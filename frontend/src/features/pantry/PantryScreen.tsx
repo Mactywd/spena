@@ -105,6 +105,15 @@ export function PantryScreen() {
     onError: (_error, { id }) => markFailed(id),
   });
 
+  // la nota della pressione prolungata, ancora sulla falsariga di `status`
+  const note = useMutation({
+    mutationFn: ({ id, note }: { id: string; note: string | null }) =>
+      patchPantryItem(id, { note }),
+    onMutate: ({ id }) => clearFailed(id),
+    onSuccess: invalidate,
+    onError: (_error, { id }) => markFailed(id),
+  });
+
   const notice = useNotice();
 
   // L'annulla vive nell'avviso, che è dell'app e non di questo schermo: si può
@@ -284,6 +293,7 @@ export function PantryScreen() {
   if (archive.isPending) busyIds.add(archive.variables.id);
   if (restock.isPending) busyIds.add(restock.variables.id);
   if (expiry.isPending) busyIds.add(expiry.variables.id);
+  if (note.isPending) busyIds.add(note.variables.id);
 
   // S14 §3 e §4: un selettore che sparisce (un mondo solo) si porta via il suo filtro, e
   // una voce appena aggiunta dell'altro mondo porta a «Tutto», perché si veda. Nel disegno
@@ -453,6 +463,7 @@ export function PantryScreen() {
                     onRemove={() => archive.mutate(item)}
                     onRestock={() => restock.mutate(item)}
                     onExpiry={(expiresOn) => expiry.mutateAsync({ id: item.id, expiresOn })}
+                    onNote={(text) => note.mutateAsync({ id: item.id, note: text })}
                     onRevealed={clearReveal}
                   />
                 ))}

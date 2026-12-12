@@ -99,7 +99,10 @@ carrying only `fill_percent` is answered 400. `status_for_fill` stays in `rules.
 with its tests and no production caller. The
 three statuses stay the only truth the rest of the app reasons on. The reasoning is
 in the note under D1 of `docs/prossimi-passi.md`; read it before citing this column
-as a precedent.
+as a precedent. Nor is `pantry_items.note` an exception, though Mattia writes counts
+in it (2026-12-12: hold «pere» down, type «4», the row reads «Pere (4)»): it is free
+text the user keeps, shown in brackets and read by no rule, query or prompt, so the
+app never claims to know how many there are.
 
 The rule narrows to exactly that (decided 2026-09-17, built since): recipes — and
 only recipes — carry structured quantities too. A recipe ingredient has

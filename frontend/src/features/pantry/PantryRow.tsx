@@ -11,6 +11,7 @@ import { RestockLine } from "./RestockLine";
 import { ingredientPath, productPath } from "../registry/origin";
 import { revealAtTop } from "../../lib/revealAtTop";
 import { capitalizeFirst } from "../../lib/text";
+import { useLongPress } from "../../lib/useLongPress";
 import type { PantryItem, PantryStatus } from "../../domain/types";
 
 /** Dove porta il nome: alla scheda del prodotto se la voce ne ha uno, a quella
@@ -27,7 +28,9 @@ const EXPIRY_TONE_TEXT = {
 } as const;
 
 /** Una riga della dispensa (spec T3 §4.1): l'ingrediente, sotto il prodotto, a
- * destra le tacche e la ✕; sotto ancora, su una riga sua, la scadenza. Sotto ancora, per una
+ * destra le tacche e la ✕; sotto ancora, su una riga sua, la scadenza. Tenendo premuto
+ * il nome si scrive una nota (2026-12-12: «pere», poi «4»), che si legge fra parentesi
+ * dopo il nome. Sotto ancora, per una
  * voce gialla o rossa, il rientro in lista (`RestockLine`). Il nome è l'ingrediente e non il
  * prodotto (dal giro): così un aggancio sbagliato, il parmigiano sotto «burro», si vede proprio
  * qui, dove si corregge (S9). */
@@ -41,6 +44,7 @@ export function PantryRow({
   onRemove,
   onRestock,
   onExpiry,
+  onNote,
   onRevealed,
 }: {
   item: PantryItem;
@@ -52,11 +56,23 @@ export function PantryRow({
   onRemove: () => void;
   onRestock: () => void;
   onExpiry: (expiresOn: string | null) => Promise<unknown>;
+  onNote: (note: string | null) => Promise<unknown>;
   onRevealed: () => void;
 }) {
   const label = itemLabel(item);
   const [editingExpiry, setEditingExpiry] = useState(false);
+  const [editingNote, setEditingNote] = useState(false);
   const ref = useRef<HTMLLIElement>(null);
+  const nameLink = useRef<HTMLAnchorElement>(null);
+  // le stesse due guardie della scadenza qui sotto, per la nota: Esc non scrive, e
+  // chiudendo dalla tastiera il fuoco torna al nome, da dove la nota si è aperta
+  const noteCancelled = useRef(false);
+  const refocusName = useRef(false);
+  const press = useLongPress(() => {
+    if (busy) return;
+    noteCancelled.current = false;
+    setEditingNote(true);
+  });
   const expiryButton = useRef<HTMLButtonElement>(null);
   // Esc chiude il campo senza scrivere. Se un browser mandasse un blur mentre il
   // campo sparisce col fuoco dentro, troverebbe questo segno e non salverebbe: è una
@@ -74,6 +90,13 @@ export function PantryRow({
       expiryButton.current?.focus();
     }
   }, [editingExpiry]);
+
+  useEffect(() => {
+    if (!editingNote && refocusName.current) {
+      refocusName.current = false;
+      nameLink.current?.focus();
+    }
+  }, [editingNote]);
 
   useEffect(() => {
     if (reveal && ref.current) {
@@ -107,6 +130,20 @@ export function PantryRow({
     }
   }
 
+  // Come la scadenza: si scrive all'uscita dal campo, e il campo chiude subito. Una
+  // nota uguale a quella di prima non manda niente; vuota la cancella.
+  async function commitNote(value: string) {
+    setEditingNote(false);
+    if (noteCancelled.current) return;
+    const note = value.trim();
+    if (note === (item.note ?? "")) return;
+    try {
+      await onNote(note || null);
+    } catch {
+      // il guasto lo mostra già l'`Alert` della riga
+    }
+  }
+
   const expiry = item.expires_on ? expiryText(item.expires_on, item.expiry) : null;
 
   return (
@@ -127,7 +164,16 @@ export function PantryRow({
             Vaniglia e Gelsomino») andavano a capo fino a tre righe, con la scadenza
             spinta sotto e il «·» rimasto solo. Il nome intero è nella scheda del
             prodotto, dove porta il link. */}
-        <div className="min-w-0 flex-1">
+        {/* La zona della pressione prolungata: nome e prodotto. `select-none` e il
+            `touch-callout` spento perché tenere premuto un link apre, altrimenti, la
+            selezione del testo o l'anteprima del link del telefono. Armata, la zona si
+            cerchia: il dito sa che può lasciare. Un contorno e non uno sfondo, che sotto
+            `ink-faint` scenderebbe sotto il 4.5:1 */}
+        <div
+          {...press.handlers}
+          data-armed={press.armed || undefined}
+          className="min-w-0 flex-1 rounded-md outline-2 outline-offset-2 outline-transparent select-none [-webkit-touch-callout:none] data-armed:outline-brand"
+        >
           {/* la maiuscola solo a video (spec T3 §4.7): i nomi accessibili dei controlli
               della riga usano `label`, in mezzo a una frase, e restano com'è.
               `wrap-anywhere` e non `break-words`: il Link è `flex`, il suo testo è un
@@ -136,12 +182,22 @@ export function PantryRow({
               della colonna (99px a 375px dopo la figura: «Ammorbidente», «Bagnoschiuma»)
               sbordava sulla prima tacca; con `anywhere` il minimo si abbassa e la parola
               va a capo dove serve */}
-          <Link
-            to={registryPath(item)}
-            className="flex min-h-11 items-end pb-0.5 font-medium wrap-anywhere underline decoration-line underline-offset-4"
-          >
-            {capitalizeFirst(item.ingredient_name)}
-          </Link>
+          {/* La nota sta fuori dal link: dentro avrebbe preso la sottolineatura, e il
+              nome accessibile del link sarebbe cambiato a ogni nota */}
+          <div className="flex items-end gap-1">
+            <Link
+              ref={nameLink}
+              to={registryPath(item)}
+              className="flex min-h-11 min-w-0 items-end pb-0.5 font-medium wrap-anywhere underline decoration-line underline-offset-4"
+            >
+              {capitalizeFirst(item.ingredient_name)}
+            </Link>
+            {item.note && (
+              <span data-note className="min-w-0 pb-0.5 text-ink-soft wrap-anywhere">
+                ({item.note})
+              </span>
+            )}
+          </div>
           <p className="truncate pt-0.5 text-xs text-ink-faint">{item.product_name ?? "sfuso"}</p>
         </div>
         <StockGauge status={item.status} itemName={label} disabled={busy} onChange={onStatus} />
@@ -153,6 +209,36 @@ export function PantryRow({
           busy={busy}
         />
       </div>
+      {editingNote && (
+        <div className="pt-1 pb-2 pl-9">
+          <label htmlFor={`note-${item.id}`} className="sr-only">
+            Nota per {label}
+          </label>
+          <input
+            id={`note-${item.id}`}
+            maxLength={300}
+            enterKeyHint="done"
+            autoComplete="off"
+            autoFocus
+            disabled={busy}
+            placeholder="Una nota: 4, aperto, in freezer…"
+            defaultValue={item.note ?? ""}
+            onBlur={(event) => void commitNote(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                refocusName.current = true;
+                event.currentTarget.blur();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                noteCancelled.current = true;
+                refocusName.current = true;
+                setEditingNote(false);
+              }
+            }}
+          />
+        </div>
+      )}
       {/* La scadenza ha la sua riga, larga quanto la voce: sempre allo stesso posto, e
           il campo data ha lo spazio che accanto alle tacche non avrebbe. Rientra di 36 px
           (pl-9) per cominciare sotto il nome e non sotto la figura (S12). */}

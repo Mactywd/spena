@@ -15,6 +15,7 @@ from app.repositories.pantry import (
     availability_map,
     list_pantry,
     set_expiry,
+    set_note,
     set_status,
     stock_one,
     unarchive_item,
@@ -114,6 +115,9 @@ async def patch(
             # catena va aperta, non riordinata — l'ordine qui sopra è già una regola.
             # per presenza, non per valore: `{"expires_on": null}` è la cancellazione
             item = await set_expiry(session, item_id, payload.expires_on)
+        elif "note" in payload.model_fields_set:
+            # per presenza, come la scadenza: `{"note": null}` cancella la nota
+            item = await set_note(session, item_id, payload.note)
         else:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "niente da modificare")
     except KeyError as exc:

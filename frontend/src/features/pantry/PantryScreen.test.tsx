@@ -689,6 +689,28 @@ describe("PantryScreen", () => {
     expect(within(other).queryByRole("alert")).toBeNull();
   });
 
+  // Lezione 1 anche per la nota: la mutazione vera, la PATCH vera
+  it("tenere premuto il nome e scrivere «4» manda una PATCH con la nota, per la voce giusta", async () => {
+    const fetchSpy = stubRoutedFetch((path, init) =>
+      init?.method === "PATCH"
+        ? [{ ...ITEMS[2], note: "4" }, 200]
+        : path.includes("/shopping-list") ? [[], 200] : [ITEMS, 200]
+    );
+    renderScreen();
+
+    const row = (await screen.findByText("Mela")).closest("li")!;
+    fireEvent.contextMenu(within(row).getAllByRole("link")[0]);
+    const field = within(row).getByLabelText(/nota per/i);
+    fireEvent.change(field, { target: { value: "4" } });
+    fireEvent.blur(field);
+
+    await waitFor(() => {
+      const patch = fetchSpy.mock.calls.find(([, init]) => init?.method === "PATCH");
+      expect(String(patch?.[0])).toContain("/pantry/p3");
+      expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ note: "4" });
+    });
+  });
+
   it("«Scansiona» apre lo scanner sotto la barra, con le righe a video, e la ✕ lo chiude (S3)", async () => {
     stubRoutedFetch((path) => (path.includes("/shopping-list") ? [[], 200] : [ITEMS, 200]));
     renderScreen();

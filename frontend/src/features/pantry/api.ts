@@ -36,6 +36,8 @@ export function patchPantryItem(
     /** `null` cancella la data: il backend rifiuta un corpo vuoto con 400, quindi
      * la cancellazione va scritta come `{ expires_on: null }`, mai come `{}`. */
     expires_on?: string | null;
+    /** `null` cancella la nota, come la data. */
+    note?: string | null;
   }
 ) {
   return apiFetch<PantryItem>(`/pantry/${id}`, {

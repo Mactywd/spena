@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { PantryRow } from "./PantryRow";
 import type { PantryItem } from "../../domain/types";
 
@@ -17,6 +17,7 @@ function renderRow(over: Partial<PantryItem> = {}, props: Partial<Parameters<typ
     onRemove: vi.fn(),
     onRestock: vi.fn(),
     onExpiry: vi.fn().mockResolvedValue(undefined),
+    onNote: vi.fn().mockResolvedValue(undefined),
     onRevealed: vi.fn(),
   };
   render(
@@ -290,7 +291,7 @@ describe("PantryRow", () => {
       <MemoryRouter>
         <ul>
           <PantryRow item={BASE} busy={false} failed={false} listed={false} reveal={false}
-            onStatus={vi.fn()} onRemove={vi.fn()} onRestock={vi.fn()} onExpiry={onExpiry} onRevealed={vi.fn()} />
+            onStatus={vi.fn()} onRemove={vi.fn()} onRestock={vi.fn()} onExpiry={onExpiry} onNote={vi.fn()} onRevealed={vi.fn()} />
         </ul>
       </MemoryRouter>
     );
@@ -307,10 +308,155 @@ describe("PantryRow", () => {
       <MemoryRouter>
         <ul>
           <PantryRow item={BASE} busy={false} failed={true} listed={false} reveal={false}
-            onStatus={vi.fn()} onRemove={vi.fn()} onRestock={vi.fn()} onExpiry={onExpiry} onRevealed={vi.fn()} />
+            onStatus={vi.fn()} onRemove={vi.fn()} onRestock={vi.fn()} onExpiry={onExpiry} onNote={vi.fn()} onRevealed={vi.fn()} />
         </ul>
       </MemoryRouter>
     );
     expect(screen.getByRole("alert").textContent).toContain("Riprova");
+  });
+});
+
+// La nota della pressione prolungata (Mattia, 2026-12-12): «pere», tenuto premuto, «4»,
+// e la riga dice «Pere (4)». Il timer è finto qui (non nel `describe` di sopra, che
+// finge solo la data): mezzo secondo vero per ogni prova sarebbe tempo buttato.
+describe("PantryRow, la nota", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const zone = () => screen.getByRole("link", { name: "Yogurt greco" }).closest("[data-armed], div.flex-1")!;
+
+  function longPress(target: Element, ms = 500) {
+    fireEvent.pointerDown(target, { button: 0, clientX: 10, clientY: 10, pointerType: "touch" });
+    act(() => vi.advanceTimersByTime(ms));
+    fireEvent.pointerUp(target, { button: 0, clientX: 10, clientY: 10, pointerType: "touch" });
+  }
+
+  it("la nota si legge fra parentesi dopo il nome, fuori dal link", () => {
+    renderRow({ note: "4" });
+    expect(screen.getByText("(4)")).toBeDefined();
+    // il nome accessibile del link non cambia con la nota
+    expect(screen.getByRole("link", { name: "Yogurt greco" })).toBeDefined();
+  });
+
+  it("senza nota non c'è nessuna parentesi", () => {
+    renderRow();
+    expect(document.querySelector("[data-note]")).toBeNull();
+  });
+
+  it("tenere premuto il nome apre il campo, e Invio scrive la nota", () => {
+    const { onNote } = renderRow();
+    longPress(zone());
+    const field = screen.getByLabelText("Nota per Total 0%");
+    fireEvent.change(field, { target: { value: " 4 " } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onNote).toHaveBeenCalledWith("4");
+    expect(screen.queryByLabelText("Nota per Total 0%")).toBeNull();
+  });
+
+  it("la zona si arma a metà pressione, e il campo si apre solo al rilascio", () => {
+    renderRow();
+    const target = zone();
+    fireEvent.pointerDown(target, { button: 0, clientX: 10, clientY: 10 });
+    act(() => vi.advanceTimersByTime(500));
+    expect(target.getAttribute("data-armed")).toBe("true");
+    // non ancora: un campo aperto da un timer non apre la tastiera del telefono
+    expect(screen.queryByLabelText("Nota per Total 0%")).toBeNull();
+    fireEvent.pointerUp(target, { button: 0, clientX: 10, clientY: 10 });
+    expect(screen.getByLabelText("Nota per Total 0%")).toBeDefined();
+    expect(target.getAttribute("data-armed")).toBeNull();
+  });
+
+  it("il clic che segue il rilascio non apre il link sotto il dito", () => {
+    // con le rotte vere: `Link` annulla sempre il clic per navigare da sé, quindi
+    // `defaultPrevented` non direbbe niente; conta se si è andati altrove
+    render(
+      <MemoryRouter initialEntries={["/dispensa"]}>
+        <Routes>
+          <Route path="/dispensa" element={
+            <ul>
+              <PantryRow item={BASE} busy={false} failed={false} listed={false} reveal={false}
+                onStatus={vi.fn()} onRemove={vi.fn()} onRestock={vi.fn()} onExpiry={vi.fn()}
+                onNote={vi.fn()} onRevealed={vi.fn()} />
+            </ul>
+          } />
+          <Route path="*" element={<p>altrove</p>} />
+        </Routes>
+      </MemoryRouter>
+    );
+    longPress(zone());
+    fireEvent.click(screen.getByRole("link", { name: "Yogurt greco" }), { detail: 1 });
+    expect(screen.queryByText("altrove")).toBeNull();
+    // e il clic dopo torna a essere un clic
+    fireEvent.click(screen.getByRole("link", { name: "Yogurt greco" }), { detail: 1 });
+    expect(screen.getByText("altrove")).toBeDefined();
+  });
+
+  it("un tocco breve non apre niente", () => {
+    renderRow();
+    longPress(zone(), 300);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.queryByLabelText("Nota per Total 0%")).toBeNull();
+  });
+
+  it("un dito che scorre è uno scorrimento, non una pressione", () => {
+    renderRow();
+    const target = zone();
+    fireEvent.pointerDown(target, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(target, { clientX: 10, clientY: 40 });
+    act(() => vi.advanceTimersByTime(600));
+    fireEvent.pointerUp(target, { clientX: 10, clientY: 40 });
+    expect(screen.queryByLabelText("Nota per Total 0%")).toBeNull();
+  });
+
+  it("su Android il menu arriva a metà pressione e poi un pointercancel: la nota si apre lo stesso", () => {
+    renderRow();
+    const target = zone();
+    fireEvent.pointerDown(target, { button: 0, clientX: 10, clientY: 10 });
+    act(() => vi.advanceTimersByTime(400));
+    // il menu del browser, bloccato: arma subito
+    expect(fireEvent.contextMenu(target)).toBe(false);
+    fireEvent.pointerCancel(target);
+    expect(screen.getByLabelText("Nota per Total 0%")).toBeDefined();
+  });
+
+  it("il tasto destro o il tasto menu aprono la nota senza dito", () => {
+    renderRow();
+    fireEvent.contextMenu(screen.getByRole("link", { name: "Yogurt greco" }));
+    expect(screen.getByLabelText("Nota per Total 0%")).toBeDefined();
+  });
+
+  it("il campo parte dalla nota di prima; svuotato la cancella", () => {
+    const { onNote } = renderRow({ note: "4" });
+    longPress(zone());
+    const field = screen.getByLabelText("Nota per Total 0%") as HTMLInputElement;
+    expect(field.value).toBe("4");
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.blur(field);
+    expect(onNote).toHaveBeenCalledWith(null);
+  });
+
+  it("una nota uguale a quella di prima non manda niente, ed Esc non scrive", () => {
+    const { onNote } = renderRow({ note: "4" });
+    longPress(zone());
+    fireEvent.blur(screen.getByLabelText("Nota per Total 0%"));
+    longPress(zone());
+    const field = screen.getByLabelText("Nota per Total 0%");
+    fireEvent.change(field, { target: { value: "6" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(screen.queryByLabelText("Nota per Total 0%")).toBeNull();
+    expect(onNote).not.toHaveBeenCalled();
+  });
+
+  it("chiusa da tastiera, il fuoco torna al nome", () => {
+    renderRow();
+    longPress(zone());
+    fireEvent.keyDown(screen.getByLabelText("Nota per Total 0%"), { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Yogurt greco" }));
+  });
+
+  it("su una voce occupata la pressione non apre niente", () => {
+    renderRow({}, { busy: true });
+    longPress(zone());
+    expect(screen.queryByLabelText("Nota per Total 0%")).toBeNull();
   });
 });

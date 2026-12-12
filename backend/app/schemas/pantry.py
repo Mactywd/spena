@@ -61,6 +61,11 @@ class PantryItemPatch(BaseModel):
     # per una data no, perché il valore nullo è esso stesso un comando. Chi legge
     # questo campo deve guardare `model_fields_set`.
     expires_on: date | None = None
+    # La nota della voce (Mattia, 2026-12-12: «pere», tenuto premuto, «4»), letta per
+    # presenza come la scadenza: `null` o una stringa vuota la cancellano. Testo libero
+    # che nessuna regola legge: un «4» qui non è una quantità della dispensa (decisione 1
+    # del CLAUDE.md), è un promemoria che l'app mostra fra parentesi e basta.
+    note: str | None = Field(default=None, max_length=300)
 
 
 class RestockOut(BaseModel):
