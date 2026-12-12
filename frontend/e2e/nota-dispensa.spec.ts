@@ -53,7 +53,7 @@ test("tenendo premuto «pera» si scrive «4», che si legge fra parentesi; il l
     // armata: il contorno si vede, e il campo non c'è ancora
     await expect(zona).toHaveAttribute("data-armed", "true");
     // una stringa e non una funzione: questo file lo compila tsconfig.node.json, senza DOM
-    const contorno = await zona.evaluate<string>("(el) => getComputedStyle(el).outlineColor");
+    const contorno = (await zona.evaluate("(el) => getComputedStyle(el).outlineColor")) as string;
     expect(contorno).not.toBe("rgba(0, 0, 0, 0)");
     await expect(riga.getByLabel(/^Nota per /)).toHaveCount(0);
     await page.mouse.up();
