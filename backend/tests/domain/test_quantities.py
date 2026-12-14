@@ -80,10 +80,52 @@ from app.domain.quantities import (
         # stesso limone, cioè uno
         ("1 + ½", (Decimal("1.5"), None)),
         ("½ + ½", (Decimal("1"), None)),
+        # «di» non è mai un'unità (piano 2026-12-14, decisione 2): con l'articolo l'unità è
+        # la parola dopo, «di cui» lascia il numero nudo, ogni altro «di …» e «d'…» non si legge
+        ("1/4 di una tazza", (Decimal("0.25"), "tazza")),
+        ("1/2 di un bicchiere", (Decimal("0.5"), "bicchiere")),
+        ("1 di uno spicchio", (Decimal("1"), "spicchio")),
+        ("1/4 di un'arancia", (Decimal("0.25"), "arancia")),
+        ("1/4 di una tazza abbondante", (Decimal("0.25"), "tazza")),
+        ("3 di cui 1 tuorlo", (Decimal("3"), None)),
+        ("1/2 di tazza", (None, None)),
+        ("2 di sale", (None, None)),
+        ("1/2 di", (None, None)),
+        ("1/2 d'acqua", (None, None)),
+        # la gradazione davanti alla dose si salta (decisione 3)
+        ("95% 400 g", (Decimal("400"), "g")),
+        ("95 % 400 g", (Decimal("400"), "g")),
+        ("96° 1 l", (Decimal("1"), "l")),
+        ("96º 1 l", (Decimal("1"), "l")),
+        ("0,5% ½ cucchiaino", (Decimal("0.5"), "cucchiaino")),
+        ("70% 200 g + q.b.", (Decimal("200"), "g")),
+        ("95% 400 g + 95% 100 g", (Decimal("500"), "g")),
+        ("95% 400 g + 100 g", (None, None)),
+        ("95%", (None, None)),
+        ("12° C", (None, None)),
+        ("95% q.b.", (None, None)),
+        # i vicini che non cambiano
+        ("1 tazza", (Decimal("1"), "tazza")),
+        ("95 g", (Decimal("95"), "g")),
+        ("1 kg di farina", (Decimal("1"), "kg")),
+        ("1 bicchiere d'acqua", (Decimal("1"), "bicchiere")),
     ],
 )
 def test_parse_quantity(text, expected):
     assert parse_quantity(text) == expected
+
+
+@pytest.mark.parametrize(
+    "lunghezza,atteso_unita",
+    [
+        (UNIT_MAX_LENGTH, "c" * UNIT_MAX_LENGTH),
+        (UNIT_MAX_LENGTH + 1, None),
+    ],
+)
+def test_la_parola_dopo_l_articolo_rispetta_la_colonna(lunghezza, atteso_unita):
+    """Anche la parola dopo «di una» passa per il confine di `units.key`."""
+    atteso_valore = Decimal("1") if atteso_unita else None
+    assert parse_quantity(f"1 di una {'c' * lunghezza}") == (atteso_valore, atteso_unita)
 
 
 def test_una_frazione_impossibile_non_solleva():

@@ -43,6 +43,17 @@ _DOSE = re.compile(
     re.UNICODE,
 )
 
+# Due regole sopra la dose (piano 2026-12-14; righe vere guardate il 2026-11-22):
+# «di» non è mai un'unità — «1/4 di una tazza» è 0,25 «tazza», «3 di cui 1 tuorlo» sono
+# 3 senza unità, ogni altro «di …» e «d'…» non si legge — e una gradazione in testa si
+# salta — «95% 400 g» sono 400 g, mentre «95%» da solo o «12° C» non si leggono.
+_DI_ARTICLE_WORD = re.compile(
+    rf"^\s+(?:(?:un|uno|una)\s+|un['’])(?P<word>[^\W\d_{_FRACTION_CHARS}]+)",
+    re.UNICODE | re.IGNORECASE,
+)
+_DI_CUI = re.compile(r"^\s+cui\b", re.UNICODE | re.IGNORECASE)
+_GRADATION = re.compile(r"^\s*(?P<num>\d+(?:[.,]\d+)?)\s*(?P<sign>[%°º])\s*")
+
 # Un pezzo «quanto basta»: «q.b.», «qb», «Q. B.», anche seguito da parole («q.b. per
 # spolverare»). Non si somma e non si scala: accanto a una dose, la dose resta leggibile.
 _QB = re.compile(r"^\s*q\s*\.?\s*b\b\.?", re.IGNORECASE)
@@ -71,6 +82,13 @@ def parse_quantity(text: str | None) -> tuple[Decimal | None, str | None]:
 
     Un pezzo «q.b.» accanto a una dose non conta: «50 g + q.b.» sono 50 g. Le
     frazioni ½ ¼ ¾ si leggono, da sole («½ cucchiaino») e dopo un intero («1 ½»).
+
+    «di» non è mai un'unità. Con l'articolo («1/4 di una tazza») l'unità è la parola
+    dopo; «di cui» («3 di cui 1 tuorlo») lascia il numero senza unità; ogni altro «di
+    …» e ogni «d'…» («1/2 di tazza», «1/2 d'acqua») non si legge. Una gradazione in
+    testa a un pezzo («95% 400 g», «96° 1 l») si salta e si legge la dose che segue;
+    se non ne segue una («95%», «12° C») il pezzo non si legge, e pezzi uniti da «+»
+    si sommano solo con la stessa gradazione (o nessuna), come con le unità.
     """
     if not text:
         return (None, None)
@@ -82,14 +100,32 @@ def parse_quantity(text: str | None) -> tuple[Decimal | None, str | None]:
     measured = [piece for piece in text.split("+") if not _QB.match(piece)]
     if not measured:
         return (None, None)
-    pieces = [_parse_one(piece) for piece in measured]
+    split = [_split_gradation(piece) for piece in measured]
+    pieces = [_parse_one(rest) for _, rest in split]
     if any(value is None for value, _ in pieces):
+        return (None, None)
+    # come le unità: si sommano solo pezzi con la stessa gradazione (o nessuna)
+    if len({gradation for gradation, _ in split}) != 1:
         return (None, None)
     units = {unit for _, unit in pieces}
     if len(units) != 1:
         return (None, None)
     total = sum((value for value, _ in pieces), start=Decimal(0))
     return (total.quantize(PRECISION).normalize(), units.pop())
+
+
+def _split_gradation(piece: str) -> tuple[str | None, str]:
+    """La gradazione in testa a un pezzo («95%», «96°») e il resto della dose.
+
+    Senza gradazione torna `(None, piece)`. La gradazione è normalizzata, senza spazi e
+    con «°» per «º». Il resto può non essere una dose («95%», «12° C»): lo dirà
+    `_parse_one`, che non lo legge.
+    """
+    found = _GRADATION.match(piece)
+    if not found:
+        return (None, piece)
+    sign = "°" if found["sign"] == "º" else found["sign"]
+    return (f"{found['num']}{sign}", piece[found.end():])
 
 
 def _parse_one(piece: str) -> tuple[Decimal | None, str | None]:
@@ -108,7 +144,20 @@ def _parse_one(piece: str) -> tuple[Decimal | None, str | None]:
     except (InvalidOperation, DivisionByZero, ZeroDivisionError):
         return (None, None)
     unit = found["unit"].lower() if found["unit"] else None
-    if unit is None and piece[found.end():][:1].isdigit():
+    rest = piece[found.end():]
+    if unit == "di":
+        # «di» non è mai un'unità: con l'articolo lo è la parola dopo, «di cui» lascia il
+        # numero nudo, ogni altro «di …» non si distingue (misura o ingrediente?)
+        article = _DI_ARTICLE_WORD.match(rest)
+        if article:
+            unit = article["word"].lower()
+        elif _DI_CUI.match(rest):
+            return (value, None)
+        else:
+            return (None, None)
+    elif unit == "d" and rest[:1] in ("'", "’"):
+        return (None, None)
+    elif unit is None and rest[:1].isdigit():
         # «2 1/2 cucchiai»: il numero in testa è metà della dose, non la dose. Dire
         # 2 invece di 2,5 sarebbe il riporziona sbagliato in silenzio che la spec
         # §4.1 mette fra le cose che non devono succedere mai.
