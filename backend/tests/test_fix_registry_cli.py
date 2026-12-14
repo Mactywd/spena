@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 
 from app.cli.fix_registry import PlanError, apply_plan
 from app.db.models.ingredient import Ingredient, IngredientAlias, IngredientCategory
@@ -22,11 +22,14 @@ from app.db.models.recipe_import import (
     RecipeImport,
     TermDecision,
 )
+from app.db.models.substitution import IngredientSubstitution
 from app.db.models.shopping import ShoppingListItem, ShoppingReason, ShoppingStatus
 from app.domain.rules import IngredientKind, PantryStatus
 from app.repositories.imports import store_page
 from app.repositories.ingredients import remember_alias
+from app.domain.substitutions import SubstitutionContext, SubstitutionVerdict
 from app.repositories.recipes import create_recipe
+from app.repositories.substitutions import Answer, write_general
 from app.services.recipe_import.materialize import materialize_ready
 
 PAGINE = {
@@ -291,3 +294,83 @@ def test_i_piani_nel_repository_usano_solo_passi_che_esistono():
     for piano in piani:
         passi = json.loads(piano.read_text(encoding="utf-8"))
         assert {passo["op"] for passo in passi} <= set(OPERATIONS), piano.name
+
+
+class _SessioneFinta:
+    def __init__(self, session):
+        self._session = session
+
+    async def __aenter__(self):
+        return self._session
+
+    async def __aexit__(self, *exc_info):
+        return False
+
+
+async def _salvia_con_due_voci(db_session):
+    salvia = Ingredient(name="salvia", display_name="Salvia", category=IngredientCategory.SPEZIE)
+    db_session.add(salvia)
+    await db_session.flush()
+    for contesto in (SubstitutionContext.SAVORY, SubstitutionContext.SWEET):
+        await write_general(db_session, salvia.id, contesto, Answer(SubstitutionVerdict.OMIT))
+    return salvia
+
+
+async def _voci_di(db_session, ingredient_id) -> int:
+    return (
+        await db_session.execute(
+            select(func.count()).select_from(IngredientSubstitution).where(
+                IngredientSubstitution.ingredient_id == ingredient_id
+            )
+        )
+    ).scalar_one()
+
+
+async def test_il_cambio_a_non_alimentare_dice_le_voci_tolte(db_session, mondo):
+    salvia = await _salvia_con_due_voci(db_session)
+
+    righe = await _applica(db_session, [{"op": "recategorize", "ingredient": "salvia", "category": "casa"}])
+
+    assert righe[0].endswith("salvia: spezie → casa (tolte 2 voci dei sostituti)")
+    assert await _voci_di(db_session, salvia.id) == 0
+
+
+async def test_una_voce_sola_si_dice_al_singolare(db_session, mondo):
+    salvia = await _salvia_con_due_voci(db_session)
+    await db_session.execute(
+        delete(IngredientSubstitution).where(
+            IngredientSubstitution.ingredient_id == salvia.id,
+            IngredientSubstitution.context == SubstitutionContext.SWEET.value,
+        )
+    )
+
+    righe = await _applica(db_session, [{"op": "recategorize", "ingredient": "salvia", "category": "casa"}])
+
+    assert righe[0].endswith("salvia: spezie → casa (tolta 1 voce dei sostituti)")
+
+
+@pytest.mark.parametrize("conferma", [False, True])
+async def test_la_prova_e_il_lancio_vero_dicono_lo_stesso(
+    db_session, mondo, monkeypatch, tmp_path, capsys, conferma
+):
+    from app.cli import fix_registry
+
+    salvia = await _salvia_con_due_voci(db_session)
+    # il commit chiude il savepoint della fixture: il rollback della prova torna qui
+    salvia_id = salvia.id
+    await db_session.commit()
+    piano = tmp_path / "piano.json"
+    piano.write_text(
+        '[{"op": "recategorize", "ingredient": "salvia", "category": "casa"}]', encoding="utf-8"
+    )
+    monkeypatch.setattr(fix_registry, "SessionLocal", lambda: _SessioneFinta(db_session))
+    monkeypatch.setattr(
+        "sys.argv", ["fix_registry", str(piano)] + (["--conferma"] if conferma else [])
+    )
+
+    assert await fix_registry.main() == 0
+
+    assert "salvia: spezie → casa (tolte 2 voci dei sostituti)" in capsys.readouterr().out
+    # la prova annulla la transazione, il lancio vero la salva: il test vede la sessione
+    # com'è rimasta dopo `rollback` o `commit`
+    assert await _voci_di(db_session, salvia_id) == (0 if conferma else 2)

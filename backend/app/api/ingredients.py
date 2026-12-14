@@ -23,6 +23,7 @@ from app.repositories.ingredients import (
     ingredient_usage,
     suggest_ingredients,
 )
+from app.repositories.substitutions import count_substitutions_of
 from app.schemas.ingredient import (
     AliasCreate,
     AliasMovedOut,
@@ -191,7 +192,10 @@ async def _detail(session: AsyncSession, ingredient_id: uuid.UUID) -> Ingredient
         emoji=shown_emoji(ingredient.emoji),
         aliases=await _aliases_out(session, ingredient_id),
         products=[ProductBriefOut.model_validate(product) for product in products],
-        usage=IngredientUsageOut(**asdict(usage)),
+        usage=IngredientUsageOut(
+            **asdict(usage),
+            substitute_voices=await count_substitutions_of(session, ingredient_id),
+        ),
     )
 
 

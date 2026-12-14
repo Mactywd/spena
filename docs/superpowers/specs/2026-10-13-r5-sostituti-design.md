@@ -228,6 +228,12 @@ regola di §3.4 fa il resto. **Una correzione di ricetta vive con la ricetta**: 
 la rifà da capo (l'annullamento o la fusione di un suo termine), la correzione se ne va con
 la ricetta vecchia (deciso da Mattia il 2026-10-13, §10).
 
+Deciso da Mattia il 2026-12-14: quando un alimento passa a non alimentare
+(`recategorize_ingredient`), le sue voci dei sostituti — generali e correzioni di ricetta,
+con le opzioni per `CASCADE` — si tolgono da sé, nella stessa transazione e solo se il
+cambio supera il controllo delle ricette; nessun rifiuto. Restano le opzioni dove è il
+sostituto di un altro ingrediente (le nasconde `visible_options`). L'anteprima dice quante.
+
 ## 8. La regola per R6 (non costruita qui)
 
 R6 dirà «cucinabile con sostituti». Con i dati di R5 la regola è, per ogni riga della

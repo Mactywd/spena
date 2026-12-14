@@ -55,6 +55,8 @@ class IngredientUsageOut(BaseModel):
     recipes: int
     pantry: int
     shopping: int
+    # le voci dei sostituti che il passaggio a non alimentare toglierebbe
+    substitute_voices: int = 0
 
 
 class IngredientDetailOut(IngredientOut):

@@ -48,7 +48,11 @@ from app.repositories.ingredients import (
     remember_alias,
 )
 from app.repositories.products import find_by_barcode
-from app.repositories.substitutions import move_substitutions
+from app.repositories.substitutions import (
+    count_substitutions_of,
+    drop_substitutions_of,
+    move_substitutions,
+)
 from app.services.ingredient_nutrition import inherit_choice
 from app.services.recipe_import.manual import DecisionRefused, ManualDecision, decide_by_hand
 from app.services.recipe_import.materialize import (
@@ -333,6 +337,13 @@ async def recategorize_ingredient(
     solo al cibo (decisione fondante 2), e il rifiuto porta le ricette perché lo
     schermo le elenchi, ciascuna col suo link. Contano anche le ricette che devono
     ancora arrivare: le pagine dell'import in attesa con un termine deciso qui.
+
+    Un alimento che passa a non alimentare perde le sue voci dei sostituti (decisione di
+    Mattia, 2026-12-14): le voci generali e le correzioni di ricetta con cui è
+    `ingredient_id`, nella stessa transazione e solo dopo il controllo delle ricette, così
+    un cambio rifiutato non toglie niente. Restano le opzioni dove è il sostituto di un
+    altro ingrediente: `visible_options` le nasconde finché è non alimentare, e se torna
+    alimentare tornano giuste. Un cambio fra due reparti dello stesso mondo non tocca nulla.
     """
     ingredient = await _ingredient(session, ingredient_id)
     if category not in {c.value for c in IngredientCategory}:
@@ -369,9 +380,26 @@ async def recategorize_ingredient(
                     pending_term_count=pending.term_count,
                 ),
             )
+    if ingredient.kind == IngredientKind.FOOD and kind_for_category(category) == IngredientKind.NON_FOOD:
+        await drop_substitutions_of(session, ingredient.id)
     ingredient.category = str(category)
     await session.flush()
     return ingredient
+
+
+async def substitute_voices_lost(
+    session: AsyncSession, ingredient_id: uuid.UUID, category: str
+) -> int:
+    """Quante voci dei sostituti toglierebbe `recategorize_ingredient` con questo reparto:
+    0 se il cambio non va da alimento a non alimentare. Lo stesso conto della cancellazione."""
+    ingredient = await _ingredient(session, ingredient_id)
+    if not (
+        ingredient.kind == IngredientKind.FOOD
+        and category in {c.value for c in IngredientCategory}
+        and kind_for_category(category) == IngredientKind.NON_FOOD
+    ):
+        return 0
+    return await count_substitutions_of(session, ingredient.id)
 
 
 async def set_ingredient_emoji(

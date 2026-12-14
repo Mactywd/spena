@@ -205,11 +205,15 @@ async def merge(session: AsyncSession, step: dict, outcome: Outcome) -> str:
 async def recategorize(session: AsyncSession, step: dict, outcome: Outcome) -> str:
     ingredient = await _ingredient(session, step["ingredient"])
     before = ingredient.category
+    lost = await registry.substitute_voices_lost(session, ingredient.id, step["category"])
     try:
         await registry.recategorize_ingredient(session, ingredient.id, step["category"])
     except RegistryRefusal as exc:
         raise PlanError(exc.message) from exc
-    return f"{ingredient.name}: {before} → {ingredient.category}"
+    line = f"{ingredient.name}: {before} → {ingredient.category}"
+    if lost:
+        line += " (tolta 1 voce dei sostituti)" if lost == 1 else f" (tolte {lost} voci dei sostituti)"
+    return line
 
 
 async def rename(session: AsyncSession, step: dict, outcome: Outcome) -> str:

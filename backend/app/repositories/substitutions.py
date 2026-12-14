@@ -578,3 +578,50 @@ async def move_substitutions(
         )
     )
     await session.flush()
+
+
+# Il conto e la cancellazione delle voci di un ingrediente hanno una condizione sola, qui:
+# l'anteprima di «Cambia reparto» e di `fix_registry` dice il numero che il cambio toglie
+# davvero, e non può scollarsi da lui. Sono le righe con l'ingrediente per `ingredient_id`
+# (voci generali e correzioni di ricetta, con le opzioni per `CASCADE`); non le opzioni
+# dove è il sostituto di un altro, che `visible_options` nasconde già.
+def _voices_of(ingredient_id: uuid.UUID):
+    return IngredientSubstitution.ingredient_id == ingredient_id
+
+
+async def count_substitutions_of(session: AsyncSession, ingredient_id: uuid.UUID) -> int:
+    return (
+        await session.execute(
+            select(func.count())
+            .select_from(IngredientSubstitution)
+            .where(_voices_of(ingredient_id))
+        )
+    ).scalar_one()
+
+
+async def drop_substitutions_of(session: AsyncSession, ingredient_id: uuid.UUID) -> int:
+    """Toglie le voci di un ingrediente (le opzioni vanno per `CASCADE`) e dice quante."""
+    result = await session.execute(
+        delete(IngredientSubstitution).where(_voices_of(ingredient_id))
+    )
+    return result.rowcount
+
+
+def _of_non_food():
+    return IngredientSubstitution.ingredient_id.in_(
+        select(Ingredient.id).where(Ingredient.kind == IngredientKind.NON_FOOD)
+    )
+
+
+async def non_food_substitutions(session: AsyncSession) -> int:
+    """Le voci rimaste a ingredienti già non alimentari."""
+    return (
+        await session.execute(
+            select(func.count()).select_from(IngredientSubstitution).where(_of_non_food())
+        )
+    ).scalar_one()
+
+
+async def drop_non_food_substitutions(session: AsyncSession) -> int:
+    result = await session.execute(delete(IngredientSubstitution).where(_of_non_food()))
+    return result.rowcount
