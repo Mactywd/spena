@@ -8,6 +8,8 @@ esattamente `after`, così non sovrascrive mai un lavoro più nuovo (decisione 1
 `created_ingredient_ids` sono gli id (come stringhe) degli ingredienti che questa modifica
 ha creato in anagrafica: «Annulla» li toglie, dopo aver rimesso la versione di prima, se
 nient'altro li usa. Le modifiche scritte prima della 0023 hanno `[]` e non tolgono niente.
+
+`replaced` (0029) c'è solo sulla sostituzione a mano: vedi il commento sulla colonna.
 """
 
 import uuid
@@ -48,6 +50,12 @@ class RecipeChange(UUIDMixin, Base):
     before: Mapped[dict[str, Any]] = mapped_column(JSONB)
     after: Mapped[dict[str, Any]] = mapped_column(JSONB)
     changed: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # C'è solo sulla modifica del `POST` che sostituisce la ricetta intatta di Claude con
+    # quella a mano (`finish_replacement`): `outside` sono reparto, costo, tempi e foto di
+    # prima, che l'istantanea non porta; `removed_ingredients` le fotografie degli
+    # ingredienti di Claude tolti perché nient'altro li usava. «Annulla» rimette entrambi.
+    # Sulle altre modifiche è `NULL` (migrazione 0029).
+    replaced: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

@@ -69,6 +69,7 @@ from app.services.meal_recipes import (
     MealRecipeDraft,
     RecipeWriteRefused,
     WriteRefusalCode,
+    finish_replacement,
     recipe_snapshot,
     untouched_ai_change,
     write_meal_recipe,
@@ -735,13 +736,21 @@ async def _replace_untouched_ai_recipe(
                 # quella intatta
                 return _has_recipe()
     undo_change_id, recipe_id = replaced.id, replaced.recipe_id
-    # decisione 4: reparto, costo, tempi e foto stanno fuori dall'istantanea di «Annulla»,
-    # che li lascia
+
+    def apply_form(recipe: Recipe) -> None:
+        recipe.category = payload.category
+        recipe.cost = payload.cost
+        _apply_times_and_image(recipe, payload)
+
+    # reparto, costo, tempi e foto stanno fuori dall'istantanea: `finish_replacement` li
+    # salva in `replaced.outside`, e «Annulla» li rimette (decisione 8 del piano 2026-12-14).
+    # Toglie anche gli ingredienti di Claude che nient'altro usa (decisione 1), col pasto
+    # ancora bloccato da `write_meal_recipe`
+    await finish_replacement(
+        session, change=replaced, ai_change=change, apply_form=apply_form
+    )
     recipe = await get_recipe(session, recipe_id)
     assert recipe is not None
-    recipe.category = payload.category
-    recipe.cost = payload.cost
-    _apply_times_and_image(recipe, payload)
     await session.commit()
     session.expire(recipe)
     stored = await get_recipe(session, recipe_id)

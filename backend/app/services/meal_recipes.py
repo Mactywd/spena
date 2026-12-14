@@ -4,15 +4,17 @@ Fanno `flush`, mai `commit`: il commit è del chiamante.
 """
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.ingredient import Ingredient, IngredientCategory
+from app.db.models.ingredient import Ingredient, IngredientAlias, IngredientCategory
 from app.db.models.meal import Meal
 from app.db.models.recipe import Recipe, RecipeSource
 from app.db.models.recipe_change import RecipeChange
@@ -26,7 +28,7 @@ from app.domain.recipe_changes import (
     snapshot_to_json,
 )
 from app.domain.rules import IngredientKind, IngredientRole
-from app.repositories.ingredients import delete_ingredient_if_unused
+from app.repositories.ingredients import delete_ingredient_if_unused, find_by_name
 from app.repositories.meals import get_meal, lock_meal
 from app.repositories.recipes import (
     IngredientLine,
@@ -438,9 +440,14 @@ async def untouched_ai_change(session: AsyncSession, meal: Meal) -> RecipeChange
     """La modifica con cui Claude ha creato la ricetta del pasto, se la ricetta è ancora
     esattamente come l'ha lasciata; altrimenti None. Sola lettura.
 
-    «Intatta»: ricetta viva e fuori dal ricettario; una sola modifica del pasto su quella
-    ricetta, di creazione e non annullata; ancora annullabile (nessuna correzione, risposta
-    della chat o scelta dal ricettario dopo). Le condizioni a buon mercato vengono prima."""
+    «Intatta»: ricetta viva e fuori dal ricettario; una sola modifica non annullata del pasto
+    su quella ricetta, ed è di creazione; ancora annullabile (nessuna correzione, risposta
+    della chat o scelta dal ricettario dopo). Le condizioni a buon mercato vengono prima.
+
+    Le modifiche annullate non contano (decisione 11 del piano 2026-12-14): «Annulla» rimette
+    la ricetta esattamente com'era prima di loro, e `change_is_undoable` della modifica di
+    Claude lo verifica. Così, dopo «Annulla» di una sostituzione, la ricetta di Claude torna
+    sostituibile."""
     if meal.recipe_id is None:
         return None
     recipe = await session.get(Recipe, meal.recipe_id)
@@ -450,7 +457,9 @@ async def untouched_ai_change(session: AsyncSession, meal: Meal) -> RecipeChange
         (
             await session.scalars(
                 select(RecipeChange).where(
-                    RecipeChange.meal_id == meal.id, RecipeChange.recipe_id == recipe.id
+                    RecipeChange.meal_id == meal.id,
+                    RecipeChange.recipe_id == recipe.id,
+                    RecipeChange.undone_at.is_(None),
                 )
             )
         ).all()
@@ -458,16 +467,95 @@ async def untouched_ai_change(session: AsyncSession, meal: Meal) -> RecipeChange
     if len(changes) != 1:
         return None
     change = changes[0]
-    if not change.created_recipe or change.undone_at is not None:
+    if not change.created_recipe:
         return None
     if not await change_is_undoable(session, change):
         return None
     return change
 
 
+def outside_snapshot(recipe: Recipe) -> dict[str, Any]:
+    """I campi della ricetta che l'istantanea (`before`/`after`) non porta e che il modulo
+    scrive: reparto, costo, tempi e foto, com'erano."""
+    return {
+        "category": recipe.category,
+        "cost": recipe.cost,
+        "prep_minutes": recipe.prep_minutes,
+        "cook_minutes": recipe.cook_minutes,
+        "image_url": recipe.image_url,
+    }
+
+
+async def _ingredient_photo(session: AsyncSession, ingredient: Ingredient) -> dict[str, Any]:
+    """L'ingrediente com'è, per ricrearlo uguale: gli alias si leggono con una query, non
+    dalla relazione, che in una sessione async potrebbe non essere caricata."""
+    aliases = (
+        await session.execute(
+            select(IngredientAlias.alias, IngredientAlias.source)
+            .where(IngredientAlias.ingredient_id == ingredient.id)
+            .order_by(IngredientAlias.alias)
+        )
+    ).all()
+    return {
+        "id": str(ingredient.id),
+        "name": ingredient.name,
+        "display_name": ingredient.display_name,
+        "category": ingredient.category,
+        "emoji": ingredient.emoji,
+        "aliases": [{"alias": alias, "source": source} for alias, source in aliases],
+    }
+
+
+async def finish_replacement(
+    session: AsyncSession,
+    *,
+    change: RecipeChange,
+    ai_change: RecipeChange,
+    apply_form: Callable[[Recipe], None],
+) -> None:
+    """La seconda metà della sostituzione a mano (piano 2026-12-14, decisioni 1, 8 e 9).
+
+    La chiama la rotta dopo `write_meal_recipe`, che ha scritto le righe a mano (`change`),
+    col pasto ancora bloccato da quella. Salva reparto, costo, tempi e foto di Claude
+    (`outside`), poi `apply_form` scrive quelli del modulo. Poi toglie gli ingredienti che
+    la ricetta di Claude aveva creato (`ai_change`) e che nient'altro usa: le righe a mano
+    sono già scritte, quindi uno che la ricetta a mano usa resta. Le fotografie di quelli
+    tolti e `outside` vanno in `change.replaced`, per «Annulla». Fa `flush`, mai `commit`.
+    """
+    recipe = await get_recipe(session, change.recipe_id)
+    assert recipe is not None
+    outside = outside_snapshot(recipe)
+    apply_form(recipe)
+    removed: list[dict[str, Any]] = []
+    for raw_id in ai_change.created_ingredient_ids:
+        ingredient = await session.get(Ingredient, uuid.UUID(raw_id))
+        if ingredient is None:
+            continue
+        photo = await _ingredient_photo(session, ingredient)
+        if await delete_ingredient_if_unused(session, ingredient.id):
+            removed.append(photo)
+    # assegnato e non mutato: una colonna JSONB non vede le modifiche in place
+    change.replaced = {"outside": outside, "removed_ingredients": removed}
+    await session.flush()
+
+
 async def undo_recipe_change(session: AsyncSession, change: RecipeChange) -> None:
     """Rimette la versione di prima, solo se la ricetta e il piatto sono ancora come li ha
-    lasciati questa modifica: non sovrascrive mai un lavoro più nuovo (decisione 16)."""
+    lasciati questa modifica: non sovrascrive mai un lavoro più nuovo (decisione 16).
+
+    Su una sostituzione a mano (`change.replaced`, piano 2026-12-14) rimette anche quel che
+    `finish_replacement` aveva tolto. Prima di scrivere, un ingrediente tolto il cui nome
+    intanto è di un altro rifiuta tutto (`INGREDIENT_GONE_MESSAGE`): la ricetta a mano resta,
+    e si corregge dal modulo. Poi, nel SAVEPOINT e in quest'ordine:
+
+    1. si ricreano gli ingredienti tolti, con i loro alias e **con lo stesso id**: le righe
+       della versione di prima li indicano per id, e solo così la ricetta torna uguale
+       all'istantanea di Claude, che torna annullabile e «intatta» (decisione 9);
+    2. si scrive la versione di prima, come sempre, e reparto, costo, tempi e foto di
+       prima (`replaced.outside`, decisione 8);
+    3. per ultimi, si tolgono gli ingredienti creati da questa modifica se nient'altro li
+       usa: dopo la versione di prima, perché è lei che smette di usarli.
+    """
     # Il vettore prima del lucchetto (decisione 7 del quarto giro): se serve lo dice la
     # modifica stessa, perché una modifica annullabile ha la ricetta com'era dopo di lei, e
     # titolo e descrizione si rimettono a quelli di prima. Così `embedding_for`, che può andare
@@ -494,8 +582,20 @@ async def undo_recipe_change(session: AsyncSession, change: RecipeChange) -> Non
     meal = await get_meal(session, change.meal_id)
     assert meal is not None
 
+    # gli ingredienti che la sostituzione aveva tolto e che non ci sono più: si ricreano
+    to_recreate: list[dict[str, Any]] = []
+    if change.replaced is not None:
+        for photo in change.replaced["removed_ingredients"]:
+            if await session.get(Ingredient, uuid.UUID(photo["id"])) is not None:
+                continue
+            if await find_by_name(session, photo["name"]) is not None:
+                # il nome è di un altro ingrediente, nato intanto: ricrearlo urterebbe
+                raise ChangeRefusal(ChangeRefusalCode.STALE, INGREDIENT_GONE_MESSAGE)
+            to_recreate.append(photo)
+    recreated = {uuid.UUID(photo["id"]) for photo in to_recreate}
+
     if before.recipe is not None:
-        wanted = {line.ingredient_id for line in before.recipe.lines}
+        wanted = {line.ingredient_id for line in before.recipe.lines} - recreated
         for ingredient_id in wanted:
             found = await session.get(Ingredient, ingredient_id)
             # sparito, o diventato non alimentare: l'imbuto lo rifiuterebbe
@@ -504,6 +604,22 @@ async def undo_recipe_change(session: AsyncSession, change: RecipeChange) -> Non
 
     meal_id = meal.id
     async with session.begin_nested():
+        if to_recreate:
+            session.add_all(
+                Ingredient(
+                    id=uuid.UUID(photo["id"]),
+                    name=photo["name"],
+                    display_name=photo["display_name"],
+                    category=photo["category"],
+                    emoji=photo["emoji"],
+                    aliases=[
+                        IngredientAlias(alias=a["alias"], source=a["source"])
+                        for a in photo["aliases"]
+                    ],
+                )
+                for photo in to_recreate
+            )
+            await session.flush()
         if change.created_recipe:
             await release_recipe(session, meal)
         else:
@@ -521,6 +637,13 @@ async def undo_recipe_change(session: AsyncSession, change: RecipeChange) -> Non
             recipe.description = before.recipe.description
             recipe.instructions = before.recipe.instructions
             recipe.servings = before.recipe.servings
+            if change.replaced is not None:
+                outside = change.replaced["outside"]
+                recipe.category = outside["category"]
+                recipe.cost = outside["cost"]
+                recipe.prep_minutes = outside["prep_minutes"]
+                recipe.cook_minutes = outside["cook_minutes"]
+                recipe.image_url = outside["image_url"]
         meal.dish = before.dish
         meal.sides = before.sides
         change.undone_at = datetime.now(UTC)
