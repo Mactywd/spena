@@ -186,6 +186,26 @@ def with_qb_tail(display: str, text: str | None) -> str:
     return " + ".join([display, *tails])
 
 
+def with_gradation(display: str, text: str | None) -> str:
+    """La dose riscalata, con davanti la gradazione che la riga scriveva.
+
+    `parse_quantity` salta la gradazione in testa («95% 400 g» sono 400 g); riscalata,
+    la riga direbbe «800 g» e perderebbe il «95%». Decisione 3: la gradazione si rimette
+    davanti, senza spazio interno («95% 800 g», «96° 2 l»), lo stesso gesto di
+    `with_qb_tail` per «+ q.b.». Si chiama solo su righe che `parse_quantity` ha letto,
+    quindi le gradazioni dei pezzi sono tutte uguali e basta guardare il primo pezzo
+    misurato.
+    """
+    if not text:
+        return display
+    for piece in text.split("+"):
+        if _QB.match(piece):
+            continue
+        gradation, _ = _split_gradation(piece)
+        return f"{gradation} {display}" if gradation else display
+    return display
+
+
 # --- La pulizia delle dosi dell'import (spec 2026-10-13-pulizia-dosi-design.md) -------
 
 # La lunghezza di `recipe_ingredients.note`. Il modello non la importa da qui (la colonna

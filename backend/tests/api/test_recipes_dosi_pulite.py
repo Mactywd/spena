@@ -16,6 +16,8 @@ async def ricetta(db_session):
         ("zucchero", "½ cucchiaino", None),
         ("limone", "1 + ½", None),
         ("sale", "q.b.", None),
+        ("alcol", "95% 400 g", None),
+        ("latte", "1/4 di una tazza", None),
     ]:
         ingrediente = await create_ingredient(
             db_session, name=nome, display_name=nome.capitalize(),
@@ -75,3 +77,16 @@ async def test_il_q_b_resta_accanto_anche_alla_dose_fissata(logged_client, ricet
     assert corpo["anchor"]["amount"] == "100"
     assert righe["parmigiano"]["quantity_display"] == "100 g + q.b."
     assert righe["limone"]["quantity_display"] == "3"
+
+
+async def test_la_dose_riscalata_tiene_la_gradazione(logged_client, ricetta):
+    corpo = (await logged_client.get(f"/api/v1/recipes/{ricetta}?servings=4")).json()
+    righe = _per_nome(corpo)
+    assert righe["alcol"]["quantity_display"] == "95% 800 g"
+    # l'unità «tazza» non è decisa: si mostra la chiave
+    assert righe["latte"]["quantity_display"] == "0,5 tazza"
+    assert righe["alcol"]["quantity_scaled"] is True
+    assert righe["latte"]["quantity_scaled"] is True
+    uno = _per_nome((await logged_client.get(f"/api/v1/recipes/{ricetta}")).json())
+    assert uno["alcol"]["quantity_display"] == "95% 400 g"
+    assert uno["latte"]["quantity_display"] == "1/4 di una tazza"

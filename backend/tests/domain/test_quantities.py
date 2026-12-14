@@ -12,6 +12,7 @@ from app.domain.quantities import (
     parse_quantity,
     render_quantity,
     scale_quantity,
+    with_gradation,
 )
 
 
@@ -115,6 +116,22 @@ from app.domain.quantities import (
 )
 def test_parse_quantity(text, expected):
     assert parse_quantity(text) == expected
+
+
+@pytest.mark.parametrize(
+    "display,text,expected",
+    [
+        ("800 g", "95% 400 g", "95% 800 g"),
+        ("800 g", "95 % 400 g", "95% 800 g"),
+        ("2 l", "96° 1 l", "96° 2 l"),
+        ("2 l", "96º 1 l", "96° 2 l"),
+        ("400 g + q.b.", "70% 200 g + q.b.", "70% 400 g + q.b."),
+        ("800 g", "400 g", "800 g"),
+        ("800 g", None, "800 g"),
+    ],
+)
+def test_with_gradation(display, text, expected):
+    assert with_gradation(display, text) == expected
 
 
 @pytest.mark.parametrize(

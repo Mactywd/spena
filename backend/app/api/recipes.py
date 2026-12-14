@@ -19,6 +19,7 @@ from app.domain.quantities import (
     decimal_text,
     render_quantity,
     scale_quantity,
+    with_gradation,
     with_qb_tail,
 )
 from app.domain.rules import (
@@ -180,7 +181,10 @@ async def _to_out(
             )
             # «50 g + q.b.» riscalata è «100 g + q.b.»: il q.b. resta scritto accanto,
             # anche sulla riga dell'ancora
-            display = with_qb_tail(render_quantity(value, unit_forms(ri)), ri.quantity_text)
+            display = with_gradation(
+                with_qb_tail(render_quantity(value, unit_forms(ri)), ri.quantity_text),
+                ri.quantity_text,
+            )
             scaled = True
         else:
             display = ri.quantity_text
