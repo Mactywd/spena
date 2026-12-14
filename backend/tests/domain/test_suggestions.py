@@ -5,6 +5,7 @@ Table-driven come `test_rules.py`: la regola è pura, e qui si prova ogni ramo �
 riscontri, riscontri e sfumati, solo sfumati sopra e sotto le due soglie, il limite.
 """
 
+import sys
 from dataclasses import dataclass
 
 import pytest
@@ -12,6 +13,7 @@ from sqlalchemy import literal, select
 
 from app.domain.suggestions import (
     FOLD_FROM,
+    FOLD_SPACES,
     FOLD_TO,
     fold_for_match,
     matched_alias,
@@ -151,7 +153,20 @@ _TESTI_DELLA_PIEGA = [
     "sott'olio",
     "pan  grattato",
     "caffè",
+    "caffe\u0300",
+    "caffe\u0300 d'orzo",
+    "olio\xa0di semi",
+    "olio\tdi\u2009semi",
+    "sott'\xa0olio",
+    "pan\u3000\u3000grattato",
 ]
+
+
+def test_gli_spazi_della_piega_sono_quelli_di_python():
+    """`FOLD_SPACES` è l'elenco di `str.isspace()`, che `split()` usa in `fold_for_match`."""
+    spazi_di_python = {chr(c) for c in range(sys.maxunicode + 1) if chr(c).isspace()}
+    assert set(FOLD_SPACES) == spazi_di_python
+    assert len(FOLD_SPACES) == len(set(FOLD_SPACES))
 
 
 @pytest.mark.parametrize("testo", _TESTI_DELLA_PIEGA)

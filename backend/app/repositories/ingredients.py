@@ -1,13 +1,13 @@
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import String, case, func, select
+from sqlalchemy import String, case, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.ingredient import NAME_MAX_LENGTH, Ingredient, IngredientAlias
 from app.db.models.shopping import ShoppingListItem, ShoppingStatus
 from app.domain.rules import IngredientKind
-from app.domain.suggestions import FOLD_FROM, FOLD_TO, fold_for_match, trim_suggestions
+from app.domain.suggestions import FOLD_FROM, FOLD_SPACES, FOLD_TO, fold_for_match, trim_suggestions
 
 SIMILARITY_FLOOR = 0.15  # sotto questa soglia i suggerimenti diventano rumore
 
@@ -109,20 +109,23 @@ class ScoredIngredient:
 
 
 def _folded(column):
-    """La colonna come la confronta il riscontro: senza accenti, apostrofi e trattini
-    (le stesse `FOLD_FROM`/`FOLD_TO` di `fold_for_match`), e con uno spazio davanti,
-    così «all'inizio di una parola» diventa «dopo uno spazio» anche per la prima.
-    Gli spazi doppi (anche quelli nati da un apostrofo seguito da uno spazio) si
-    riducono a uno (solo spazi ASCII; `split()` in `fold_for_match` riduce ogni spazio
-    bianco). Nomi e alias sono NFC per ipotesi (testo digitato, `canonical_name` non
-    normalizza), quindi i due lati sono uguali su dati NFC. Non si tocca lo spazio in
-    testa e in coda: nei nomi e negli alias dell'anagrafica non c'è, perché lo scrive
-    `canonical_name` con `strip()`."""
+    """La colonna come la confronta il riscontro: in NFC (`normalize` di Postgres, senza
+    riscrivere i dati), senza accenti, apostrofi e trattini (le stesse `FOLD_FROM`/`FOLD_TO`
+    di `fold_for_match`), e con uno spazio davanti, così «all'inizio di una parola» diventa
+    «dopo uno spazio» anche per la prima. La normalizzazione viene prima di `translate`,
+    perché `FOLD_FROM` ha le lettere accentate composte. Ogni spazio di `FOLD_SPACES` (anche
+    quelli nati da un apostrofo seguito da uno spazio) si riduce a uno, come fa `split()` in
+    `fold_for_match`: con una classe esplicita, perché `\\s` di Postgres fuori dall'ASCII
+    dipende dalla localizzazione. Non si tocca lo spazio in testa e in coda: nei nomi e negli
+    alias dell'anagrafica non c'è, perché lo scrive `canonical_name` con `strip()`."""
     return func.concat(
         " ",
         func.regexp_replace(
-            func.translate(column, FOLD_FROM, FOLD_TO, type_=String),
-            " {2,}", " ", "g", type_=String,
+            func.translate(
+                func.normalize(column, literal_column("NFC"), type_=String),
+                FOLD_FROM, FOLD_TO, type_=String,
+            ),
+            f"[{FOLD_SPACES}]+", " ", "g", type_=String,
         ),
     )
 
