@@ -219,6 +219,12 @@ export interface RecipeBody {
   instructions: string;
   servings: number | null;
   cost: number | null;
+  /** Mandati sempre, tranne un tempo mai toccato e fuori scala (l'import non ha un tetto):
+   * senza la chiave il PUT lo lascia com'è. `null` è «non indicato» e azzera il tempo. */
+  prep_minutes?: number | null;
+  cook_minutes?: number | null;
+  /** Solo quando è vero: la foto si toglie salvando. Il client non manda mai un indirizzo. */
+  remove_image?: true;
   ingredients: RecipeIngredientBody[];
 }
 
@@ -246,6 +252,8 @@ export interface DraftIngredient {
    * server lo manda sempre; facoltativo qui perché le bozze scritte a mano (i test, la
    * variante di R8) non lo portano, e senza vale «no». */
   non_food?: boolean;
+  /** La nota della riga («al dente»). Facoltativa: le bozze senza il campo non ne hanno. */
+  note?: string | null;
 }
 
 // La bozza di ricetta restituita da POST /recipes/ai-draft. Non salva nulla da
@@ -258,6 +266,9 @@ export interface RecipeDraft {
   ingredients: DraftIngredient[];
   /** La proposta dell'AI, già controllata dal backend: un gradino o niente. */
   cost: number | null;
+  /** I tempi proposti, in minuti; facoltativi: una bozza senza i campi vale «non indicato». */
+  prep_minutes?: number | null;
+  cook_minutes?: number | null;
 }
 
 export interface ImportStatus {

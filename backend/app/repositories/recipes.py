@@ -208,7 +208,9 @@ async def recipe_origin(session: AsyncSession, recipe: Recipe) -> RecipeOrigin |
 @dataclass(frozen=True)
 class VariantCopy:
     """Quel che una variante prende dalla sua originale al salvataggio (R8; deciso da
-    Mattia il 2026-10-13: «Sì, copiali»). Vuoto per una ricetta che non è una variante."""
+    Mattia il 2026-10-13: «Sì, copiali»). Vuoto per una ricetta che non è una variante.
+    Quel che il modulo manda (un tempo, `remove_image`) vince su questa copia: lo decide la
+    rotta `create`."""
 
     image_url: str | None = None
     prep_minutes: int | None = None
@@ -219,8 +221,8 @@ async def variant_copy(session: AsyncSession, origin_id: uuid.UUID) -> VariantCo
     """La foto e i tempi dell'originale `origin_id`, o `None` se non c'è più (eliminata
     c'è ancora).
 
-    Li copia il server e non il modulo: `RecipeForm` non ha campi per la foto e per i
-    tempi (R10 §7), e il client non deve maneggiare valori che non mostra. Tre colonne e
+    Li copia il server: il client non manda mai l'indirizzo di una foto, e i tempi del modulo
+    (se li manda) vincono su questi, nella rotta `create`. Tre colonne e
     non `session.get`, come `recipe_origin`: le righe dell'originale qui non servono.
     """
     row = (

@@ -50,14 +50,16 @@ Schema richiesto:
   "instructions": "string, passaggi numerati",
   "servings": numero intero,
   "cost": numero intero da 1 a 5,
+  "prep_minutes": numero intero di minuti, o null,
+  "cook_minutes": numero intero di minuti, 0 se non si cuoce, o null,
   "ingredients": [
-    {"name": "nome generico dell'ingrediente", "role": "primary" oppure "secondary", "quantity_text": "string libera", "category": "reparto di supermercato"}
+    {"name": "nome generico dell'ingrediente", "role": "primary" oppure "secondary", "quantity_text": "string libera", "category": "reparto di supermercato", "note": "la preparazione dell'ingrediente, o null"}
   ]
 }
 
 Regole:
 - "role" è "primary" se l'ingrediente caratterizza il piatto e senza di esso la ricetta non esiste; è "secondary" se serve in piccole dosi e si può ridurre senza snaturare il piatto, come spezie, erbe aromatiche e condimenti.
-- "name" deve essere il nome generico dell'ingrediente in italiano minuscolo, senza marche e senza aggettivi di preparazione. Scrivi "basilico", non "basilico fresco tritato finemente".
+- "name" deve essere il nome generico dell'ingrediente in italiano minuscolo, senza marche e senza aggettivi di preparazione. Scrivi "basilico", non "basilico fresco tritato finemente". «name» resta il nome generico; la preparazione («tritato», «al dente», «a cubetti») va in «note».
 - "cost" è quanto costano gli ingredienti della ricetta intera, su cinque gradini: 1 molto basso, 2 basso, 3 medio, 4 elevato, 5 molto elevato. Pasta e ceci è 1, un filetto di manzo è 4, un risotto al tartufo è 5.
 - Non inserire valori nutrizionali, calorie o macronutrienti.
 - "category" è il reparto di supermercato dell'ingrediente, scelto fra: verdura, frutta, carne, pesce, latticini, cereali, legumi, condimenti, spezie, bevande, dolci, altro. Serve nel caso l'ingrediente non sia ancora in anagrafica.
@@ -69,7 +71,8 @@ Regole:
 VARIANT_SYSTEM_PROMPT = SYSTEM_PROMPT + """
 Questa volta non scrivi una ricetta da zero. Ricevi un oggetto JSON con due chiavi: "ricetta", una ricetta che esiste già, e "richiesta", la modifica che la persona vuole. Rispondi con la ricetta modificata, intera, nello stesso schema.
 - Applica la richiesta e ribilancia il resto: se togli, aggiungi o sostituisci un ingrediente, correggi le dosi, i tempi e i passaggi del procedimento che ne dipendono, perché il piatto riesca. Sostituire lo zucchero con un dolcificante, per esempio, cambia la dose e può cambiare i liquidi e la cottura.
-- Quel che la richiesta non tocca resta com'è: gli ingredienti con lo stesso "name", la stessa "quantity_text", lo stesso "role" e la stessa "category", e lo stesso numero di porzioni.
+- Quel che la richiesta non tocca resta com'è: gli ingredienti con lo stesso "name", la stessa "quantity_text", lo stesso "role", la stessa "category" e la stessa "note", e lo stesso numero di porzioni.
+- "prep_minutes" e "cook_minutes" sono quelli della variante: se la richiesta cambia la preparazione o la cottura, correggili; altrimenti restano quelli della ricetta.
 - "title" dice in cosa la variante è diversa dall'originale: "Torta di mele con dolcificante", non di nuovo "Torta di mele".
 - "cost" è il costo della variante, non quello dell'originale.
 - Solo ingredienti alimentari: niente prodotti per la casa o per l'igiene, anche se la richiesta li nomina.
@@ -85,6 +88,10 @@ DRAFT_SCHEMA = {
         # niente `minimum`/`maximum`: le structured outputs non li accettano, e la scala
         # la controlla `cost_in_scale` qui sotto
         "cost": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        # anche qui niente `minimum`/`maximum`: la scala (0-1440) la controlla
+        # `minutes_in_scale`
+        "prep_minutes": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        "cook_minutes": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
         "ingredients": {
             "type": "array",
             "items": {
@@ -94,13 +101,14 @@ DRAFT_SCHEMA = {
                     "role": {"type": "string", "enum": ["primary", "secondary"]},
                     "quantity_text": {"anyOf": [{"type": "string"}, {"type": "null"}]},
                     "category": {"type": "string"},
+                    "note": {"anyOf": [{"type": "string"}, {"type": "null"}]},
                 },
-                "required": ["name", "role", "quantity_text", "category"],
+                "required": ["name", "role", "quantity_text", "category", "note"],
                 "additionalProperties": False,
             },
         },
     },
-    "required": ["title", "description", "instructions", "servings", "cost", "ingredients"],
+    "required": ["title", "description", "instructions", "servings", "cost", "prep_minutes", "cook_minutes", "ingredients"],
     "additionalProperties": False,
 }
 
@@ -118,6 +126,9 @@ class DraftIngredient:
     # alimentare: l'aggancio si stacca (una ricetta non lo può avere), e il modulo dice
     # «non è un alimento» invece di «non in anagrafica», che lì sarebbe falso.
     non_food: bool = False
+    # la preparazione dell'ingrediente («tritato», «al dente»); al massimo 300 caratteri,
+    # quanto la colonna
+    note: str | None = None
 
 
 @dataclass
@@ -128,6 +139,27 @@ class RecipeDraft:
     servings: int | None
     ingredients: list[DraftIngredient]
     cost: int | None = None
+    prep_minutes: int | None = None
+    cook_minutes: int | None = None
+
+
+MINUTES_MAX = 1440
+NOTE_MAX = 300
+
+
+def minutes_in_scale(value: object) -> int | None:
+    """Un tempo valido (intero da 0 a 1440), o nessuno. `True` non è 1 e `12.5` non è 12:
+    un campo vuoto nel modulo è meglio di un tempo inventato o arrotondato."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 <= value <= MINUTES_MAX else None
+
+
+def _clean_note(value: object) -> str | None:
+    """La nota della riga: senza spazi attorno, al massimo 300 caratteri, vuota è nessuna."""
+    if not isinstance(value, str):
+        return None
+    return value.strip()[:NOTE_MAX].rstrip() or None
 
 
 def system_with_utensils(base: str, block: str | None) -> str:
@@ -163,12 +195,15 @@ def variant_question(recipe: Recipe, prompt: str) -> str:
                 "instructions": recipe.instructions,
                 "servings": recipe.servings,
                 "cost": recipe.cost,
+                "prep_minutes": recipe.prep_minutes,
+                "cook_minutes": recipe.cook_minutes,
                 "ingredients": [
                     {
                         "name": line.ingredient.name,
                         "role": line.role,
                         "quantity_text": line.quantity_text,
                         "category": line.ingredient.category,
+                        "note": line.note,
                     }
                     for line in recipe.ingredients
                 ],
@@ -196,7 +231,15 @@ async def draft_variant(
         system=system_with_utensils(VARIANT_SYSTEM_PROMPT, block),
         user=question, max_tokens=VARIANT_MAX_TOKENS, client=client,
     )
-    return await _draft_from(session, payload)
+    draft = await _draft_from(session, payload)
+    # Un tempo che l'AI lascia vuoto (o fuori scala) è quello dell'originale; uno 0 resta
+    # 0 (non si cuoce). Solo qui si conosce l'originale: nella stesura da zero un
+    # `null` resta `null`.
+    if draft.prep_minutes is None:
+        draft.prep_minutes = minutes_in_scale(recipe.prep_minutes)
+    if draft.cook_minutes is None:
+        draft.cook_minutes = minutes_in_scale(recipe.cook_minutes)
+    return draft
 
 
 async def _ask(
@@ -273,6 +316,7 @@ async def _draft_from(session: AsyncSession, payload: dict[str, Any]) -> RecipeD
                 # solo la coincidenza certa: una somiglianza con un non alimentare non
                 # dice che la riga lo sia, e lì resta «non in anagrafica»
                 non_food=non_food and match.certain,
+                note=_clean_note(entry.get("note")),
             )
         )
 
@@ -285,6 +329,8 @@ async def _draft_from(session: AsyncSession, payload: dict[str, Any]) -> RecipeD
         # fuori scala, non intero o assente è nessun costo: il modulo lo mostra vuoto,
         # e un campo vuoto è meglio di un gradino inventato o arrotondato
         cost=cost_in_scale(payload.get("cost")),
+        prep_minutes=minutes_in_scale(payload.get("prep_minutes")),
+        cook_minutes=minutes_in_scale(payload.get("cook_minutes")),
     )
 
 

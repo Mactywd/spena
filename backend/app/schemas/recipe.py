@@ -59,6 +59,14 @@ class RecipeFields(BaseModel):
     servings: int | None = Field(default=None, ge=1, le=50)
     ingredients: list[RecipeIngredientIn] = Field(default_factory=list)
     cost: int | None = Field(default=None, ge=COST_MIN, le=COST_MAX)
+    # I tempi in minuti, da 0 a 1440 come quelli della bozza dell'AI. Sul `PUT` conta se il
+    # campo è arrivato (`model_fields_set`): mandato `null` si azzera, non mandato resta quel
+    # che c'è. Sul `POST` di una variante, mandato vince sul tempo dell'originale.
+    prep_minutes: int | None = Field(default=None, ge=0, le=1440)
+    cook_minutes: int | None = Field(default=None, ge=0, le=1440)
+    # «Togli la foto»: il client non manda mai un indirizzo, solo questo. Falso o assente
+    # lascia la foto com'è (sul `POST` di una variante, quella dell'originale)
+    remove_image: bool = False
 
 
 class RecipeCreate(RecipeFields):
@@ -78,6 +86,8 @@ class RecipeReplace(RecipeFields):
     Tutto quel che ha `RecipeCreate` tranne la provenienza, che non si cambia: una
     ricetta importata e poi modificata resta `dataset`, con il suo `source_ref`. Un
     `source` mandato comunque si ignora, come ogni campo che il modello non dichiara.
+    I tempi si scrivono solo se arrivano (anche `null`); `remove_image` vero toglie la foto;
+    quel che non arriva resta com'è, così un client vecchio non cancella niente.
     """
 
     # la `version` del dettaglio da cui il modulo è partito: se la ricetta intanto è cambiata

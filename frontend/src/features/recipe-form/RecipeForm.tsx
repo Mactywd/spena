@@ -9,6 +9,7 @@ import { Button } from "../../components/ui/Button";
 import { Checkbox } from "../../components/ui/Checkbox";
 import { CostPicker } from "../../components/ui/CostPicker";
 import { IconPlus, IconX } from "../../components/ui/icons";
+import { RecipeImage } from "../recipes/RecipeImage";
 import { SectionHeading } from "../../components/ui/SectionHeading";
 import type { Ingredient, IngredientRole, RecipeBody, RecipeDetail } from "../../domain/types";
 import { capitalizeFirst } from "../../lib/text";
@@ -339,6 +340,53 @@ export function RecipeForm({
           className="mt-1.5"
         />
       </label>
+
+      <div className="flex gap-3">
+        <label className="min-w-0 flex-1 text-sm">
+          Preparazione, in minuti
+          <input
+            value={values.prepMinutesText}
+            onChange={(e) => set({ prepMinutesText: e.target.value })}
+            inputMode="numeric"
+            className="mt-1.5"
+          />
+        </label>
+        <label className="min-w-0 flex-1 text-sm">
+          Cottura, in minuti
+          <input
+            value={values.cookMinutesText}
+            onChange={(e) => set({ cookMinutesText: e.target.value })}
+            inputMode="numeric"
+            className="mt-1.5"
+          />
+        </label>
+      </div>
+
+      {values.imageUrl !== null && (
+        <div className="flex items-center gap-3 text-sm">
+          {!values.removeImage && (
+            <div className="relative size-16 shrink-0 overflow-hidden rounded-card bg-card ring-1 ring-line ring-inset">
+              <RecipeImage
+                url={values.imageUrl}
+                alt="La foto della ricetta"
+                className="absolute inset-0 size-full object-cover"
+              />
+            </div>
+          )}
+          {values.removeImage ? (
+            <>
+              <span className="min-w-0 flex-1 text-ink-soft">La foto si toglie salvando.</span>
+              <Button variant="secondary" onClick={() => set({ removeImage: false })}>
+                Tienila
+              </Button>
+            </>
+          ) : (
+            <Button variant="secondary" onClick={() => set({ removeImage: true })}>
+              Togli la foto
+            </Button>
+          )}
+        </div>
+      )}
 
       <div className="text-sm">
         Costo

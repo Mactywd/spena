@@ -69,7 +69,7 @@ describe("il modulo riempito da una ricetta salvata", () => {
   it("salvato senza toccare niente, torna identico, con la nota solo dove c'è", () => {
     expect(recipeBody(valuesFromRecipe(DETAIL))).toEqual({
       title: "Pasta al pomodoro", description: null, category: "Primi piatti",
-      instructions: "Cuoci.", servings: 4, cost: 2,
+      instructions: "Cuoci.", servings: 4, cost: 2, prep_minutes: null, cook_minutes: null,
       ingredients: [
         { ingredient_id: "i1", role: "primary", quantity_text: "320 g", note: "al dente" },
         { ingredient_id: "i2", role: "secondary", quantity_text: null },
@@ -78,7 +78,70 @@ describe("il modulo riempito da una ricetta salvata", () => {
   });
 });
 
+describe("i tempi", () => {
+  it("i tempi vanno e tornano", () => {
+    const values = valuesFromRecipe({ ...DETAIL, prep_minutes: 15, cook_minutes: null });
+    expect(values.prepMinutesText).toBe("15");
+    expect(values.cookMinutesText).toBe("");
+    expect(recipeBody(values)).toMatchObject({ prep_minutes: 15, cook_minutes: null });
+  });
+
+  it("un tempo fuori scala già salvato non ferma il salvataggio e non si rimanda", () => {
+    const values = valuesFromRecipe({ ...DETAIL, prep_minutes: 2880, cook_minutes: 40 });
+    expect(validationProblem(values)).toBeNull();
+    const body = recipeBody(values);
+    expect(body).not.toHaveProperty("prep_minutes");
+    expect(body).toMatchObject({ cook_minutes: 40 });
+  });
+
+  it("un nuovo tempo fuori scala si rifiuta, uno in scala si manda", () => {
+    const values = valuesFromRecipe({ ...DETAIL, prep_minutes: 2880, cook_minutes: 40 });
+    const frase = "I minuti vanno scritti come numero intero, da 0 a 1440.";
+    expect(validationProblem({ ...values, prepMinutesText: "3000" })).toBe(frase);
+    const cambiato = { ...values, prepMinutesText: "30" };
+    expect(validationProblem(cambiato)).toBeNull();
+    expect(recipeBody(cambiato)).toMatchObject({ prep_minutes: 30 });
+  });
+
+  it("remove_image c'è solo se la foto si toglie", () => {
+    const values = valuesFromRecipe({ ...DETAIL, image_url: "https://esempio.invalid/a.jpg" });
+    expect(values.imageUrl).toBe("https://esempio.invalid/a.jpg");
+    expect(recipeBody(values)).not.toHaveProperty("remove_image");
+    expect(recipeBody({ ...values, removeImage: true })).toMatchObject({ remove_image: true });
+  });
+
+  it.each(["12,5", "-3", "2000", "dieci"])("un tempo come «%s» non si salva", (testo) => {
+    const base = { ...EMPTY_FORM, title: "x", instructions: "y" };
+    const frase = "I minuti vanno scritti come numero intero, da 0 a 1440.";
+    expect(validationProblem({ ...base, prepMinutesText: testo })).toBe(frase);
+    expect(validationProblem({ ...base, cookMinutesText: testo })).toBe(frase);
+  });
+
+  it("0 e 1440 vanno bene", () => {
+    const base = { ...EMPTY_FORM, title: "x", instructions: "y" };
+    expect(validationProblem({ ...base, prepMinutesText: "0", cookMinutesText: "1440" })).toBeNull();
+  });
+});
+
 describe("la bozza dell'AI", () => {
+  it("la bozza porta tempi e note", () => {
+    const conTempi = applyDraft(EMPTY_FORM, {
+      title: "B", description: null, instructions: "I", servings: 2, cost: null, cook_minutes: 0,
+      ingredients: [bozza({ note: "al dente" })],
+    });
+    expect(conTempi.cookMinutesText).toBe("0");
+    expect(conTempi.prepMinutesText).toBe("");
+    expect(conTempi.lines[0].note).toBe("al dente");
+
+    const senza = applyDraft(EMPTY_FORM, {
+      title: "B", description: null, instructions: "I", servings: 2, cost: null,
+      ingredients: [bozza({})],
+    });
+    expect(senza.prepMinutesText).toBe("");
+    expect(senza.cookMinutesText).toBe("");
+    expect(senza.lines[0].note).toBeNull();
+  });
+
   const DRAFT: RecipeDraft = {
     title: "Bozza", description: "Svelta", instructions: "1. Cuoci.", servings: 2, cost: 3,
     ingredients: [bozza({})],
@@ -173,8 +236,7 @@ describe("R12: le righe di un nome nuovo", () => {
       manual: true, included: true, role: "primary", uncertain: false,
     });
     const corpo = recipeBody({
-      title: "T", description: "", category: null, servingsText: "", cost: null,
-      instructions: "I", lines: [riga],
+      ...EMPTY_FORM, title: "T", instructions: "I", lines: [riga],
     });
     expect(corpo.ingredients).toEqual([
       { name: "zucchine", category: "verdura", role: "primary", quantity_text: null },

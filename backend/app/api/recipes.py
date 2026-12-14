@@ -48,6 +48,7 @@ from app.schemas.ai import DraftIngredientOut, DraftOut, DraftRequest
 from app.schemas.recipe import (
     AnchorOut,
     RecipeCreate,
+    RecipeFields,
     RecipeIngredientOut,
     RecipeOriginOut,
     RecipeOut,
@@ -426,6 +427,16 @@ async def update(
     return await _to_out(session, recipe)
 
 
+def _apply_times_and_image(recipe: Recipe, payload: RecipeFields) -> None:
+    """Tempi e foto dal modulo: un tempo si scrive solo se arriva (anche `null`);
+    `remove_image` vero toglie la foto; il resto resta com'è."""
+    for campo in ("prep_minutes", "cook_minutes"):
+        if campo in payload.model_fields_set:
+            setattr(recipe, campo, getattr(payload, campo))
+    if payload.remove_image:
+        recipe.image_url = None
+
+
 @router.put("/{recipe_id}", response_model=RecipeOut)
 async def replace(
     recipe_id: uuid.UUID, payload: RecipeReplace, session: AsyncSession = Depends(get_session)
@@ -486,6 +497,7 @@ async def replace(
         recipe.instructions = payload.instructions
         recipe.servings = payload.servings
         recipe.cost = payload.cost
+        _apply_times_and_image(recipe, payload)
         await adopt_import_page(session, recipe.id)
         await session.commit()
     # Le righe appena scritte non hanno l'ingrediente caricato: si rilegge la ricetta
@@ -577,8 +589,10 @@ async def create(
     # correggeva la variante) non ferma il salvataggio: la variante nasce senza legame.
     # Rifiutarla butterebbe il lavoro, e dal modulo il legame non si toglie — sarebbe un
     # vicolo cieco. Un'originale eliminata c'è ancora, e tiene il legame.
-    # E la variante parte con la foto e i tempi dell'originale (deciso da Mattia il
-    # 2026-10-13: «Sì, copiali»): li copia qui il server, perché il modulo non li ha.
+    # La variante parte con la foto e i tempi dell'originale (Mattia, 2026-10-13: «Sì,
+    # copiali»), li copia qui il server. Decisione 3 (2026-11-23): un tempo che il modulo
+    # manda vince su quello copiato (lo propone l'AI, lo corregge Mattia). Decisione 2: la
+    # foto non si sceglie, si toglie soltanto, con `remove_image`.
     derived_from_id, copied = None, VariantCopy()
     if payload.derived_from_id is not None:
         found = await variant_copy(session, payload.derived_from_id)
@@ -594,9 +608,15 @@ async def create(
             cost=payload.cost,
             category=payload.category,
             derived_from_id=derived_from_id,
-            image_url=copied.image_url,
-            prep_minutes=copied.prep_minutes,
-            cook_minutes=copied.cook_minutes,
+            image_url=None if payload.remove_image else copied.image_url,
+            prep_minutes=(
+                payload.prep_minutes if "prep_minutes" in payload.model_fields_set
+                else copied.prep_minutes
+            ),
+            cook_minutes=(
+                payload.cook_minutes if "cook_minutes" in payload.model_fields_set
+                else copied.cook_minutes
+            ),
             in_book=meal is None,
         )
         if meal is not None:
@@ -673,11 +693,13 @@ async def _replace_untouched_ai_recipe(
             return _has_recipe()
         raise HTTPException(status.HTTP_409_CONFLICT, exc.message) from exc
     undo_change_id, recipe_id = replaced.id, replaced.recipe_id
-    # decisione 4: reparto e costo stanno fuori dall'istantanea di «Annulla», che li lascia
+    # decisione 4: reparto, costo, tempi e foto stanno fuori dall'istantanea di «Annulla»,
+    # che li lascia
     recipe = await get_recipe(session, recipe_id)
     assert recipe is not None
     recipe.category = payload.category
     recipe.cost = payload.cost
+    _apply_times_and_image(recipe, payload)
     await session.commit()
     session.expire(recipe)
     stored = await get_recipe(session, recipe_id)
@@ -692,7 +714,7 @@ def _draft_out(draft: RecipeDraft) -> DraftOut:
         title=draft.title, description=draft.description, instructions=draft.instructions,
         servings=draft.servings,
         ingredients=[DraftIngredientOut(**vars(i)) for i in draft.ingredients],
-        cost=draft.cost,
+        cost=draft.cost, prep_minutes=draft.prep_minutes, cook_minutes=draft.cook_minutes,
     )
 
 

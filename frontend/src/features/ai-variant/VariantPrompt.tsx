@@ -42,6 +42,7 @@ export function VariantPrompt({ recipe, onClose }: { recipe: RecipeDetail; onClo
           draft,
           originTitle: recipe.title,
           originCategory: recipe.category,
+          originImageUrl: recipe.image_url,
         };
         navigate(variantPath(recipe.id), { state });
       },

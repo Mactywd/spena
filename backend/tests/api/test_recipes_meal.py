@@ -592,6 +592,56 @@ async def test_il_reparto_e_il_costo_del_modulo_restano(logged_client, db_sessio
     assert dettaglio["cost"] == 2
 
 
+async def test_i_tempi_e_la_foto_del_modulo_restano_al_posto_di_quella_di_claude(
+    logged_client, db_session, pasta
+):
+    meal = await _pasto(db_session)
+    coda = await _della_coda(db_session, meal, pasta)
+    recipe_id = coda.recipe_id
+    await db_session.execute(
+        update(Recipe).where(Recipe.id == recipe_id).values(
+            image_url="https://esempio.invalid/c.jpg", prep_minutes=99
+        )
+    )
+    await db_session.commit()
+
+    r = await logged_client.post(
+        R,
+        json=_corpo(
+            pasta, "Pasta a mano", meal_id=str(meal.id),
+            prep_minutes=10, cook_minutes=0, remove_image=True,
+        ),
+    )
+
+    assert r.status_code == 201, r.text
+    assert r.json()["undo_change_id"]
+    db_session.expire_all()
+    ricetta = await db_session.get(Recipe, recipe_id)
+    assert (ricetta.prep_minutes, ricetta.cook_minutes, ricetta.image_url) == (10, 0, None)
+
+
+async def test_senza_i_tempi_nel_corpo_la_sostituzione_li_lascia(
+    logged_client, db_session, pasta
+):
+    meal = await _pasto(db_session)
+    coda = await _della_coda(db_session, meal, pasta)
+    recipe_id = coda.recipe_id
+    await db_session.execute(
+        update(Recipe).where(Recipe.id == recipe_id).values(
+            image_url="https://esempio.invalid/c.jpg", prep_minutes=99
+        )
+    )
+    await db_session.commit()
+
+    r = await logged_client.post(R, json=_corpo(pasta, "Pasta a mano", meal_id=str(meal.id)))
+
+    assert r.status_code == 201, r.text
+    db_session.expire_all()
+    ricetta = await db_session.get(Recipe, recipe_id)
+    assert ricetta.prep_minutes == 99
+    assert ricetta.image_url == "https://esempio.invalid/c.jpg"
+
+
 async def test_senza_sostituzione_undo_change_id_e_vuoto(logged_client, db_session, pasta):
     meal = await _pasto(db_session)
     prima = await _conta_ricette(db_session)
