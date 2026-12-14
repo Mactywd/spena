@@ -27,14 +27,26 @@ const DETERSIVO: Ingredient = {
   name: "detersivo per i piatti",
   display_name: "Detersivo per i piatti",
   category: "casa",
-  kind: "non_food",
+  kind: "non_food", matched_alias: null,
 };
 
-const LATTE: Ingredient = { id: "i1", name: "latte", display_name: "Latte", category: "latticini", kind: "food" };
+const LATTE: Ingredient = { id: "i1", name: "latte", display_name: "Latte", category: "latticini", kind: "food", matched_alias: null };
 
-const LATTUGA: Ingredient = { id: "i2", name: "lattuga", display_name: "Lattuga", category: "verdura", kind: "food" };
+const LATTUGA: Ingredient = { id: "i2", name: "lattuga", display_name: "Lattuga", category: "verdura", kind: "food", matched_alias: null };
 
 describe("IngredientPicker", () => {
+  it("il suggerimento dice da quale alias arriva", async () => {
+    const KETCHUP = { id: "i3", name: "ketchup", display_name: "Ketchup", category: "salse", kind: "food", matched_alias: "salsa ketchup" };
+    stubRoutedFetch(() => [[KETCHUP, { ...LATTE, matched_alias: null }], 200]);
+    renderWithClient(<IngredientPicker label="Ingrediente" failureNote="x" onPick={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Ingrediente"), { target: { value: "sal" } });
+    const option = await screen.findByRole("option", { name: "Ketchup" });
+    expect(within(option).getByText("da «salsa ketchup»")).toBeDefined();
+    expect(option.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent).join(" ")).toContain("da «salsa ketchup»");
+    const latte = screen.getByRole("option", { name: "Latte" });
+    expect(within(latte).queryByText(/^da «/)).toBeNull();
+  });
+
   it("con trim={false} chiede l'elenco intero, e non divide la cache con chi taglia", async () => {
     const spy = stubRoutedFetch((path) => {
       const trim = new URL(path, "http://localhost").searchParams.get("trim");

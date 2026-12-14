@@ -14,7 +14,7 @@ const DEBOUNCE_MS = 180;
 // quante righe chiede l'Anagrafica: il tetto della rotta, per vedere anche i quasi-doppioni
 const REGISTRY_SEARCH_LIMIT = 50;
 
-type ResultItem = { key: string; to: string; title: string; note: string | null };
+type ResultItem = { key: string; to: string; title: string; sub?: string | null; note: string | null };
 
 function Results({
   status,
@@ -36,7 +36,10 @@ function Results({
         {items.map((item) => (
           <li key={item.key}>
             <Link to={item.to} className="flex min-h-12 items-baseline gap-3 px-3 py-2.5">
-              <span className="min-w-0 truncate font-medium">{item.title}</span>
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate font-medium">{item.title}</span>
+                {item.sub && <span className="truncate text-xs text-ink-soft">{item.sub}</span>}
+              </span>
               {item.note && (
                 <span className="ml-auto shrink-0 text-xs text-ink-faint">{item.note}</span>
               )}
@@ -135,6 +138,7 @@ export function RegistryScreen() {
               key: ingredient.id,
               to: `/anagrafica/ingrediente/${ingredient.id}`,
               title: ingredient.display_name,
+              sub: ingredient.matched_alias ? `da «${ingredient.matched_alias}»` : null,
               note: ingredient.category,
             }))}
             empty="Nessun ingrediente con questo nome."

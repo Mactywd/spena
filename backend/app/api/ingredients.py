@@ -15,6 +15,7 @@ from app.db.models.product import Product
 from app.db.models.recipe_import import ImportTerm
 from app.domain.emoji import shown_emoji
 from app.domain.rules import IngredientKind
+from app.domain.suggestions import matched_alias
 from app.repositories.ingredients import (
     add_alias,
     create_ingredient,
@@ -58,7 +59,13 @@ async def search(
     # e per i vicini dell'AI (spec 2026-10-06-suggerimenti-soglia, decisione 3)
     # `trim=false` è l'elenco intero di «Abbina» e dell'Anagrafica (Mattia, 2026-11-18)
     found = await suggest_ingredients(session, q, limit, kind=kind, trim=trim)
-    return [IngredientOut.model_validate(i) for i in found]
+    needle = q.strip().lower()
+    out = []
+    for i in found:
+        row = IngredientOut.model_validate(i)
+        row.matched_alias = matched_alias(needle, i.name, [a.alias for a in i.aliases])
+        out.append(row)
+    return out
 
 
 @router.get("/match", response_model=NewNameMatchOut)

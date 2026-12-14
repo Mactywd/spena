@@ -13,6 +13,9 @@ export interface Ingredient {
   /** Se questa voce è cibo. Lo dice il server: la partizione dei reparti vive in
    * `kind_for_category`, nel dominio del backend. */
   kind: "food" | "non_food";
+  /** L'alias da cui arriva il suggerimento, quando il nome da solo non contiene il testo
+   * scritto. Lo dice il server (`GET /ingredients/search`); ogni altra rotta manda `null`. */
+  matched_alias: string | null;
 }
 
 export interface Product {

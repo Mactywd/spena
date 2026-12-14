@@ -235,6 +235,22 @@ async def test_un_alias_con_il_testo_a_inizio_parola_e_un_riscontro(logged_clien
     assert set(await _suggeriti(logged_client, "olio")) == {"olio di oliva", "tonno in scatola"}
 
 
+async def test_il_suggerimento_dice_l_alias_da_cui_arriva(logged_client, db_session):
+    """Decisioni 2 e 3: «sal» arriva a Ketchup dall'alias «salsa ketchup», e Sale contiene
+    già il testo, quindi non dice niente anche se ha un alias «sale fino»."""
+    await _ingredienti(db_session, ("ketchup", "salsa ketchup"), ("sale", "sale fino"))
+    await db_session.commit()
+
+    for params in ({}, {"trim": "false"}):
+        risposta = await logged_client.get(
+            "/api/v1/ingredients/search", params={"q": "sal", **params}
+        )
+        assert risposta.status_code == 200
+        per_nome = {voce["name"]: voce["matched_alias"] for voce in risposta.json()}
+        assert per_nome["ketchup"] == "salsa ketchup"
+        assert per_nome["sale"] is None
+
+
 async def test_i_vicini_per_l_ai_restano_sfumati(db_session):
     """Decisione 3: il taglio vale solo per l'endpoint. `decide.py` chiede a
     `search_ingredients` tre vicini, e lì uno sfumato che non contiene il testo è
@@ -412,3 +428,15 @@ async def test_l_elenco_intero_tiene_il_limite_e_il_kind(logged_client, db_sessi
 async def test_trim_che_non_e_un_booleano_e_un_422(logged_client):
     risposta = await logged_client.get("/api/v1/ingredients/search", params={"q": "zucch", "trim": "boh"})
     assert risposta.status_code == 422
+
+
+async def test_un_alias_con_l_apostrofo_e_lo_spazio_combacia(logged_client, db_session):
+    """Alias lungo e rumoroso su un nome senza relazione: la somiglianza resta sotto la
+    soglia, quindi solo il riscontro della piega (`_folded`) può trovare la riga."""
+    tonno = Ingredient(name="tonno", display_name="Tonno", category=IngredientCategory.PESCE)
+    tonno.aliases.append(IngredientAlias(
+        alias="preparato industriale per conserve sott' olio di verdure miste", source="manual"))
+    db_session.add(tonno)
+    await db_session.flush()
+    trovati = (await logged_client.get("/api/v1/ingredients/search?q=sott'olio")).json()
+    assert "tonno" in [i["name"] for i in trovati]

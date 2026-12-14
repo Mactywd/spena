@@ -12,7 +12,7 @@ const RISO: Substitute = { ingredient_id: "i-riso", name: "riso", note: "cottura
 const FARRO: Substitute = { ingredient_id: "i-farro", name: "farro", note: null };
 const ORZO: Substitute = { ingredient_id: "i-orzo", name: "orzo", note: null };
 const RISO_IN_ANAGRAFICA: Ingredient = {
-  id: "i-riso", name: "riso", display_name: "Riso", category: "cereali", kind: "food",
+  id: "i-riso", name: "riso", display_name: "Riso", category: "cereali", kind: "food", matched_alias: null,
 };
 
 function renderEditor({

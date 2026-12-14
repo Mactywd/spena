@@ -14,7 +14,7 @@ const REGGIANO: ProductDetail = {
   pantry_items: [{ id: "v1", status: "available", expires_on: null }],
 };
 const PARMIGIANO: Ingredient = {
-  id: "i-parmigiano", name: "parmigiano", display_name: "Parmigiano", category: "latticini", kind: "food",
+  id: "i-parmigiano", name: "parmigiano", display_name: "Parmigiano", category: "latticini", kind: "food", matched_alias: null,
 };
 
 type FetchRoute = (path: string, init?: RequestInit) => [unknown, number];

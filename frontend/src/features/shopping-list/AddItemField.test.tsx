@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "../../test/queryClient";
@@ -36,6 +36,19 @@ describe("AddItemField", () => {
     renderField({ onAdd: added() });
     expect(screen.getByLabelText("Aggiungi alla lista").getAttribute("placeholder")).toBe("Cosa manca?");
     expect(screen.getByRole("button", { name: "Aggiungi" })).toBeDefined();
+  });
+
+  it("il suggerimento dice da quale alias arriva", async () => {
+    const KETCHUP = { id: "i3", name: "ketchup", display_name: "Ketchup", category: "salse", matched_alias: "salsa ketchup" };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify([KETCHUP, { ...POMODORO, matched_alias: null }]), { status: 200 })
+    ));
+    renderField({ onAdd: added() });
+
+    await userEvent.type(screen.getByLabelText("Aggiungi alla lista"), "sal");
+    const option = await screen.findByRole("option", { name: "Ketchup" });
+    expect(within(option).getByText("da «salsa ketchup»")).toBeDefined();
+    expect(within(screen.getByRole("option", { name: "Pomodoro" })).queryByText(/^da «/)).toBeNull();
   });
 
   it("suggerisce ingredienti mentre si digita", async () => {

@@ -12,10 +12,10 @@ import {
 import type { Ingredient } from "../../domain/types";
 
 const POMODORO: Ingredient = {
-  id: "i9", name: "pomodoro", display_name: "Pomodoro", category: "verdura", kind: "food",
+  id: "i9", name: "pomodoro", display_name: "Pomodoro", category: "verdura", kind: "food", matched_alias: null,
 };
 const BASILICO: Ingredient = {
-  id: "i7", name: "basilico", display_name: "Basilico", category: "verdura", kind: "food",
+  id: "i7", name: "basilico", display_name: "Basilico", category: "verdura", kind: "food", matched_alias: null,
 };
 
 /** Una memoria di prova: la stessa interfaccia della `sessionStorage`, in una mappa. */

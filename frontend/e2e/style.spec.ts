@@ -1527,6 +1527,8 @@ test("i suggerimenti sotto la barra della lista scorrono nel loro elenco, dentro
     display_name: `Prova suggerimento ${i + 1}`,
     category: "altro",
     kind: "food" as const,
+    matched_alias:
+      i === 0 ? "un alias molto lungo che a 375 pixel non ci sta in una riga sola" : null,
   })) satisfies Ingredient[];
   await page.route("**/api/v1/ingredients/search?**", (route) =>
     route.fulfill({ json: suggerimenti })
@@ -1540,6 +1542,18 @@ test("i suggerimenti sotto la barra della lista scorrono nel loro elenco, dentro
     await page.getByLabel("Aggiungi alla lista", { exact: true }).fill("prova");
     const elenco = page.getByRole("listbox", { name: "Suggerimenti: Aggiungi alla lista" });
     await expect(elenco.getByRole("option")).toHaveCount(12);
+
+    // l'alias lungo si accorcia con i puntini e la pagina non scorre di lato
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      `a 375×${altezza} la pagina scorre di lato`
+    ).toBeLessThanOrEqual(375);
+    expect(
+      await elenco
+        .getByText(/^da «un alias molto lungo/)
+        .evaluate((el) => el.scrollWidth > el.clientWidth),
+      `a 375×${altezza} l'alias lungo non è accorciato`
+    ).toBe(true);
 
     const scatola = await elenco.boundingBox();
     expect(

@@ -10,7 +10,7 @@ import type { Ingredient, Product } from "../../domain/types";
 
 const YOGURT: ResolverIngredient = { id: "i1", name: "yogurt greco", kind: "food" };
 const LENTICCHIE: Ingredient = {
-  id: "i3", name: "lenticchie", display_name: "Lenticchie", category: "legumi", kind: "food",
+  id: "i3", name: "lenticchie", display_name: "Lenticchie", category: "legumi", kind: "food", matched_alias: null,
 };
 const FAGE: Product = {
   id: "p1", ingredient_id: "i1", ingredient_name: "yogurt greco", name: "Total 0%", brand: "Fage",

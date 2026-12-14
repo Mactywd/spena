@@ -7,7 +7,8 @@ come una parte dei bersagli — mentre «contiene il testo» sì. Per questo il 
 prima chi contiene il testo, e il punteggio solo quando nessuno lo contiene.
 """
 
-from collections.abc import Sequence
+import unicodedata
+from collections.abc import Iterable, Sequence
 from typing import Protocol, TypeVar
 
 # Senza riscontri passano gli sfumati con best ≥ max(FUZZY_FLOOR, FUZZY_RELATIVE × il
@@ -29,9 +30,34 @@ _FOLD_TABLE = str.maketrans(FOLD_FROM, FOLD_TO)
 
 def fold_for_match(text: str) -> str:
     """Il testo cercato come lo confronta il riscontro: senza accenti, con apostrofi e
-    trattini diventati spazi, e gli spazi ridotti a uno. Riceve testo già in minuscolo,
+    trattini diventati spazi, e gli spazi ridotti a uno. Prima si normalizza in NFC, così
+    una lettera con l'accento scomposto si piega come quella composta. Riceve testo già in minuscolo,
     come i nomi e gli alias dell'anagrafica."""
-    return " ".join(text.translate(_FOLD_TABLE).split())
+    return " ".join(unicodedata.normalize("NFC", text).translate(_FOLD_TABLE).split())
+
+
+def matched_alias(query: str, name: str, aliases: Iterable[str]) -> str | None:
+    """L'alias da cui arriva una riga dei suggerimenti, o `None`.
+
+    Decisione 2 (spec del piano suggerimenti-code): si dice solo quando il nome non contiene
+    il testo, con la regola del riscontro (`is_hit`): il testo piegato all'inizio di una
+    parola del nome piegato. Decisione 3: una riga arrivata per somiglianza, senza un alias
+    che contenga il testo, dà `None`: la somiglianza trigram sta nel database, e indovinare
+    un alias sarebbe peggio del rumore di oggi.
+
+    Fra più alias che contengono il testo vince quello che comincia col testo, poi il più
+    corto, poi l'ordine alfabetico: la scelta è ripetibile. Riceve testo già in minuscolo,
+    come `fold_for_match`.
+    """
+    word = f" {fold_for_match(query)}"
+    if word in f" {fold_for_match(name)}":
+        return None
+    containing = [
+        (not folded.startswith(word), len(alias), alias)
+        for alias in aliases
+        if word in (folded := f" {fold_for_match(alias)}")
+    ]
+    return min(containing)[2] if containing else None
 
 
 class Candidate(Protocol):

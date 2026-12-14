@@ -34,7 +34,7 @@ const DETAIL: RecipeDetail = {
 };
 
 const ZAFFERANO: Ingredient = {
-  id: "i9", name: "zafferano", display_name: "Zafferano", category: "spezie", kind: "food",
+  id: "i9", name: "zafferano", display_name: "Zafferano", category: "spezie", kind: "food", matched_alias: null,
 };
 
 function bozza(overrides: Partial<DraftIngredient>): DraftIngredient {
@@ -264,7 +264,7 @@ describe("la nota della riga (piano 20)", () => {
 
 describe("attachIngredient: scegliere un ingrediente dal selettore", () => {
   const FARRO: Ingredient = {
-    id: "i7", name: "farro", display_name: "Farro", category: "cereali", kind: "food",
+    id: "i7", name: "farro", display_name: "Farro", category: "cereali", kind: "food", matched_alias: null,
   };
 
   it("dopo «Aggiungi «farro»», scegliere «Farro» aggancia quella riga: una sola, con la sua dose", () => {

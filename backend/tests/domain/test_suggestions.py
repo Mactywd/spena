@@ -8,8 +8,16 @@ riscontri, riscontri e sfumati, solo sfumati sopra e sotto le due soglie, il lim
 from dataclasses import dataclass
 
 import pytest
+from sqlalchemy import literal, select
 
-from app.domain.suggestions import FOLD_FROM, FOLD_TO, fold_for_match, trim_suggestions
+from app.domain.suggestions import (
+    FOLD_FROM,
+    FOLD_TO,
+    fold_for_match,
+    matched_alias,
+    trim_suggestions,
+)
+from app.repositories.ingredients import _folded
 
 
 @dataclass(frozen=True)
@@ -103,3 +111,52 @@ def test_le_due_stringhe_di_translate_sono_lunghe_uguali():
 )
 def test_fold_for_match(raw, expected):
     assert fold_for_match(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "query,name,aliases,expected",
+    [
+        pytest.param("sal", "ketchup", ["salsa ketchup"], "salsa ketchup", id="alias col testo"),
+        pytest.param("sal", "sale", ["sale fino"], None, id="il nome contiene il testo"),
+        pytest.param("burro", "olio di cocco", ["burro di cocco"], "burro di cocco",
+                     id="alias al posto del nome"),
+        pytest.param("ketchap", "ketchup", ["salsa ketchup"], None, id="un refuso non dice alias"),
+        pytest.param("pom", "pelati", ["passata di pomodoro", "pomodori pelati"],
+                     "pomodori pelati", id="vince chi comincia col testo"),
+        pytest.param("caffe", "caffè", ["caffe espresso"], None, id="il nome piegato lo contiene"),
+        pytest.param("pom", "pelati", ["passata di pomodoro", "pelati di pomodoro"],
+                     "pelati di pomodoro", id="a parità, il più corto"),
+        pytest.param("pom", "pelati", ["zuppa di pomodoro", "salsa di pomodoro"],
+                     "salsa di pomodoro", id="a parità di tutto, l'alfabetico"),
+        pytest.param("sal", "ketchup", [], None, id="senza alias"),
+        pytest.param("pom", "pelati", ["salsa di pomodoro", "pomodori pelati interi"],
+                     "pomodori pelati interi", id="comincia col testo anche se più lungo"),
+        pytest.param("sal", "ketchup", ["ketchup salato", "salsa ketchup rossa piccante"],
+                     "salsa ketchup rossa piccante", id="comincia col testo batte il più corto"),
+    ],
+)
+def test_matched_alias(query, name, aliases, expected):
+    assert matched_alias(query, name, aliases) == expected
+
+
+def test_la_piega_normalizza_in_nfc():
+    """«caffè» con la `e` e l'accento grave scomposto si piega come quello composto."""
+    assert fold_for_match("caffe\u0300") == "caffe"
+    assert fold_for_match("caffè") == "caffe"
+
+
+_TESTI_DELLA_PIEGA = [
+    *[f"x{c}y" for c in FOLD_FROM],
+    "sott' olio",
+    "sott'olio",
+    "pan  grattato",
+    "caffè",
+]
+
+
+@pytest.mark.parametrize("testo", _TESTI_DELLA_PIEGA)
+async def test_i_due_lati_della_piega_sono_uguali(db_session, testo):
+    """`_folded` (database) e `fold_for_match` (Python) sono due copie della stessa
+    regola: qui si prova che non si scollano."""
+    lato_database = (await db_session.execute(select(_folded(literal(testo))))).scalar_one()
+    assert lato_database == " " + fold_for_match(testo)
