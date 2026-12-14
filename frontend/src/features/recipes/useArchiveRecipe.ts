@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { setRecipeArchived, setRecipeInBook, type RecipePage } from "./api";
 import { ApiError } from "../../api/client";
 import { useNotice } from "../../components/ui/noticeContext";
@@ -42,6 +43,20 @@ export function useArchiveRecipe(): {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const notice = useNotice();
+  const { pathname } = useLocation();
+  // dove si è adesso, e se chi ha eliminato c'è ancora: il «Riprova» vive nell'avviso,
+  // che è dell'app, e si tocca anche dopo essere usciti dal dettaglio
+  const here = useRef(pathname);
+  const alive = useRef(false);
+  useEffect(() => {
+    here.current = pathname;
+  }, [pathname]);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   // Eliminare e ripristinare cambiano cosa elencano il ricettario e il filtro per
   // categoria, oltre al dettaglio stesso: si rinfrescano tutti e tre.
@@ -125,8 +140,12 @@ export function useArchiveRecipe(): {
         });
       }
       // `replace`: la ricetta eliminata lascia il posto al ricettario, e «indietro» non
-      // ci riporta sopra
-      navigate("/ricette", { replace: true });
+      // ci riporta sopra. Solo se si è ancora sul dettaglio di questa ricetta: `alive` da
+      // solo non basta, perché il dettaglio di un'altra ricetta tiene il gancio montato, e
+      // un «Riprova» toccato lì non deve portare via.
+      if (alive.current && here.current === `/ricette/${recipe.id}`) {
+        navigate("/ricette", { replace: true });
+      }
       void refresh(recipe.id);
     },
     // la ricetta resta dov'è, e con lei il gesto: l'avviso offre di riprovare

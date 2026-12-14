@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { cookRecipe } from "../recipes/api";
+import { expiryText } from "../pantry/expiryLabels";
 import { STATUS_LABELS, offersRestock } from "../pantry/statusLabels";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
@@ -41,9 +42,29 @@ function itemLabel(item: PantryItem): string {
     item.note,
     STATUS_LABELS[item.status],
     `in dispensa dal ${addedOn(item)}`,
+    item.expires_on && expiryText(item.expires_on, item.expiry),
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+// Il nome accessibile di ogni confezione. Due righe uguali in tutto avrebbero lo
+// stesso nome, e chi ascolta non saprebbe quale gruppo di tacche tocca: il numero si
+// aggiunge solo ai nomi ripetuti, nell'ordine del foglio, e mai a video — non c'è
+// niente che leghi «confezione 2» a un vasetto vero, le due sono intercambiabili.
+function distinctLabels(items: PantryItem[]): Map<string, string> {
+  const labels = items.map((item) => [item.id, itemLabel(item)] as const);
+  const total = new Map<string, number>();
+  for (const [, label] of labels) total.set(label, (total.get(label) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return new Map(
+    labels.map(([id, label]) => {
+      if ((total.get(label) ?? 0) < 2) return [id, label];
+      const n = (seen.get(label) ?? 0) + 1;
+      seen.set(label, n);
+      return [id, `${label} · confezione ${n}`];
+    })
+  );
 }
 
 export function CookSheet({
@@ -70,6 +91,8 @@ export function CookSheet({
       item.status !== "finished" &&
       recipe.ingredients.some((line) => line.ingredient_id === item.ingredient_id)
   );
+
+  const labels = distinctLabels(used);
 
   // niente istantanea al mount: le righe vengono da una prop viva (la query della
   // dispensa si aggiorna anche a foglio aperto) e una voce comparsa dopo non
@@ -173,7 +196,8 @@ export function CookSheet({
         <ul className="flex flex-col gap-2">
           {used.map((item) => {
             const choice = choices[item.id] ?? UNCHANGED;
-            const label = itemLabel(item);
+            const label = labels.get(item.id) ?? itemLabel(item);
+            const expiry = item.expires_on ? expiryText(item.expires_on, item.expiry) : null;
             const status = afterCooking(item, choice);
             return (
               <Card as="li" key={item.id} className="flex flex-col gap-1">
@@ -195,7 +219,24 @@ export function CookSheet({
                     {/* lo stato di partenza dice da dove partono le tacche, e la data
                         separa il sacco di ieri da quello di stamattina */}
                     <p className="text-xs text-ink-soft">
-                      {STATUS_LABELS[item.status]} · in dispensa dal {addedOn(item)}
+                      {STATUS_LABELS[item.status]}
+                      {choice.status !== "unchanged" && (
+                        <>
+                          {" "}
+                          <span aria-hidden="true">→</span>{" "}
+                          <span className="font-medium text-brand">
+                            {/* lo spazio fuori dallo `sr-only`: Chromium lo mangia (vedi StockingScreen) */}
+                            <span className="sr-only">diventa</span> {STATUS_LABELS[status].toLowerCase()}
+                          </span>
+                        </>
+                      )}
+                      {" · "}<span className="whitespace-nowrap">in dispensa dal {addedOn(item)}</span>
+                      {expiry && (
+                        <>
+                          {" · "}
+                          <span className={item.expiry ? "whitespace-nowrap font-medium text-expiry" : "whitespace-nowrap"}>{expiry}</span>
+                        </>
+                      )}
                     </p>
                   </div>
                   {/* le stesse tacche della dispensa: lo stesso giudizio ha un

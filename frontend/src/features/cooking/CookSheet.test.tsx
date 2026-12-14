@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "../../test/queryClient";
 import { CookSheet } from "./CookSheet";
+import { expiryText } from "../pantry/expiryLabels";
 import type { PantryItem, RecipeDetail } from "../../domain/types";
 
 const RECIPE: RecipeDetail = {
@@ -84,6 +85,32 @@ describe("CookSheet", () => {
     expect(aperta.textContent).toContain("Pasta");
   });
 
+  it("una riga cambiata dice in che stato va", async () => {
+    renderSheet();
+    const row = screen.getByText("Total 0%").closest("li")!;
+    await userEvent.click(within(row).getByRole("radio", { name: "Quasi finito" }));
+    const small = within(row).getByText(/in dispensa dal/).closest("p")!;
+    expect(small.textContent).toContain("Disponibile");
+    expect(small.textContent).toContain("→");
+    const after = within(small).getByText("quasi finito");
+    expect(after.className).toContain("text-brand");
+  });
+
+  it("tornando allo stato di partenza il segno sparisce", async () => {
+    renderSheet();
+    const row = screen.getByText("Total 0%").closest("li")!;
+    await userEvent.click(within(row).getByRole("radio", { name: "Quasi finito" }));
+    await userEvent.click(within(row).getByRole("radio", { name: "Disponibile" }));
+    expect(within(row).getByText(/in dispensa dal/).closest("p")!.textContent).not.toContain("→");
+  });
+
+  it("spuntare solo «Rimetti in lista» non mette la freccia", async () => {
+    renderSheet();
+    const row = screen.getByText("Pesca").closest("li")!;
+    await userEvent.click(within(row).getByRole("checkbox", { name: /Rimetti in lista/ }));
+    expect(within(row).getByText(/in dispensa dal/).closest("p")!.textContent).not.toContain("→");
+  });
+
   it("due confezioni identiche tranne la data d'ingresso restano distinguibili", async () => {
     // Il caso peggiore e più comune: due sacchi di pasta senza prodotto, senza
     // marca, senza nota e nello stesso stato. Resta solo da quando sono in
@@ -105,6 +132,43 @@ describe("CookSheet", () => {
     await userEvent.click(within(second).getByRole("radio", { name: "Finito" }));
     const [firstBox, secondBox] = screen.getAllByRole("checkbox");
     expect(firstBox.getAttribute("aria-label")).not.toBe(secondBox.getAttribute("aria-label"));
+  });
+
+  it("ogni riga dice la scadenza", () => {
+    const jar = (id: string, expiresOn: string, expiry: PantryItem["expiry"]): PantryItem => ({
+      id, ingredient_id: "i2", product_id: null, ingredient_name: "yogurt greco",
+      ingredient_category: "latticini", ingredient_kind: "food", product_name: null, product_brand: null,
+      status: "available", fill_percent: null, note: null, added_at: "2026-09-11T10:00:00Z",
+      expires_on: expiresOn, expiry, ingredient_emoji: null,
+    });
+    const near = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    renderSheet(vi.fn(), undefined, [jar("ja", "2099-01-15", null), jar("jb", near, "soon")]);
+
+    const [far, close] = screen.getAllByRole("listitem");
+    const farText = expiryText("2099-01-15", null);
+    const closeText = expiryText(near, "soon");
+    expect(far.textContent!.endsWith(farText)).toBe(true);
+    expect(close.textContent!.endsWith(closeText)).toBe(true);
+    expect(within(close).getByText(closeText).className).toContain("text-expiry");
+    expect(within(far).getByText(farText).className).not.toContain("text-expiry");
+    expect(within(close).getByRole("radiogroup").getAttribute("aria-label")).toContain(closeText);
+  });
+
+  it("due confezioni uguali in tutto hanno nomi diversi per chi ascolta", () => {
+    const twin = (id: string): PantryItem => ({
+      id, ingredient_id: "i1", product_id: null, ingredient_name: "pasta",
+      ingredient_category: "cereali", ingredient_kind: "food", product_name: null, product_brand: null,
+      status: "low", fill_percent: null, note: null, added_at: "2026-09-11T10:00:00Z",
+      expires_on: "2099-01-15", expiry: null, ingredient_emoji: null,
+    });
+    renderSheet(vi.fn(), undefined, [twin("ta"), twin("tb")]);
+
+    const [first, second] = screen.getAllByRole("listitem");
+    expect(within(first).getByRole("radiogroup").getAttribute("aria-label")).toMatch(/ · confezione 1$/);
+    expect(within(second).getByRole("radiogroup").getAttribute("aria-label")).toMatch(/ · confezione 2$/);
+    expect(within(first).getByRole("checkbox", { name: /Rimetti in lista .* · confezione 1$/ })).toBeInTheDocument();
+    expect(within(second).getByRole("checkbox", { name: /Rimetti in lista .* · confezione 2$/ })).toBeInTheDocument();
+    expect(first.textContent).not.toContain("confezione");
   });
 
   it("una confezione già finita non compare: non c'è niente da dichiarare", async () => {

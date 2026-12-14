@@ -54,6 +54,26 @@ function frammentoSoglia(maxMissing: number | null): string {
   return ` fra quelle a cui mancano al massimo ${maxMissing} ingredienti`;
 }
 
+/** Aggiunge «solo le più vicine» quando il minimo è una piscina piena (decisione 2). */
+function emptyMessage({
+  query,
+  maxMissing,
+  category,
+  ingredientNames,
+  lowerBound,
+}: {
+  query: string;
+  maxMissing: number | null;
+  category: string;
+  ingredientNames: string[];
+  lowerBound: boolean;
+}): string {
+  const base = emptyBase({ query, maxMissing, category, ingredientNames });
+  return lowerBound
+    ? `${base} Ho guardato solo le ricette più vicine a queste parole: senza parole, i filtri guardano tutto il ricettario.`
+    : base;
+}
+
 /** Perché non c'è niente da mostrare: le parole cercate e i filtri, un caso per ciascuno.
  *
  * «Nessuna ricetta» è un verdetto sul ricettario, e il ricettario del seme ne ha 26:
@@ -64,7 +84,7 @@ function frammentoSoglia(maxMissing: number | null): string {
  * Dove la via d'uscita è scrivere una ricetta, la frase porta a «Nuova» (T3 Consegna 4):
  * l'AI non è più l'ingresso del modulo.
  */
-function emptyMessage({
+function emptyBase({
   query,
   maxMissing,
   category,
@@ -214,7 +234,8 @@ export function RecipeBookScreen() {
   const {
     data,
     isLoading,
-    isError,
+    isLoadingError,
+    isRefetchError,
     isFetchNextPageError,
     fetchNextPage,
     hasNextPage,
@@ -244,8 +265,12 @@ export function RecipeBookScreen() {
   const lastPage = data?.pages.at(-1);
   const total = lastPage?.total ?? null;
   const totalIsLowerBound = lastPage?.totalIsLowerBound ?? false;
-  // l'errore di una pagina successiva non cancella quel che è già a video
-  const searchFailed = isError && !isFetchNextPageError;
+  // Una chiave nuova (una ricerca diversa) non ha dati: se fallisce, l'errore resta
+  // pieno. Una rilettura fallita (per esempio dopo un'invalidazione) ha già le righe:
+  // restano a video, con un avviso sopra. L'errore di una pagina successiva non è
+  // né l'uno né l'altro: `isRefetchError` lo esclude da sé.
+  const searchFailed = isLoadingError;
+  const refreshFailed = isRefetchError;
 
   // le categorie presenti, non tutte quelle possibili: un filtro che offre voci
   // vuote porta a una schermata vuota
@@ -374,10 +399,19 @@ export function RecipeBookScreen() {
         />
       )}
 
+      {!isLoading && refreshFailed && (
+        <ErrorState
+          message="Non sono riuscito ad aggiornare il ricettario. Le ricette qui sotto sono dell'ultimo caricamento."
+          onRetry={() => void refetch()}
+          retrying={isRefetching}
+        />
+      )}
+
       {!isLoading && !searchFailed && recipes.length === 0 && (
         <EmptyState
-          title="Nessuna ricetta"
+          title={totalIsLowerBound ? "Nessuna fra le più vicine" : "Nessuna ricetta"}
           body={emptyMessage({
+            lowerBound: totalIsLowerBound,
             query: debouncedQuery,
             maxMissing,
             category,

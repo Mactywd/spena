@@ -5,6 +5,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "../../test/queryClient";
 import { MemoryRouter } from "react-router-dom";
 import { RecipeBookScreen } from "./RecipeBookScreen";
+import { EMPTY_FILTERS, saveFilters } from "./recipeFilters";
 
 // `kind` c'è perché c'è nella risposta vera, e perché i filtri ricordati scartano un
 // ingrediente che non ce l'ha: senza, il test del ricordo mentirebbe
@@ -363,6 +364,34 @@ describe("RecipeBookScreen", () => {
 
     // il campo di ricerca resta utilizzabile: mai un vicolo cieco
     expect(screen.getByLabelText("Cerca nel ricettario")).not.toBeDisabled();
+  });
+
+  it("una rilettura fallita tiene le ricette e lo dice", async () => {
+    let giu = false;
+    stubRoutedFetch((path) => {
+      if (path.includes("/recipes/search?")) return giu ? [{ detail: "giù" }, 500] : [RESULTS, 200];
+      return CODA_CON_CATEGORIE(path);
+    });
+    const { client } = renderScreen();
+    expect(await screen.findByText("Pasta all'aglio")).toBeDefined();
+
+    giu = true;
+    await client.invalidateQueries({ queryKey: ["recipes"] });
+
+    expect(
+      await screen.findByText(
+        "Non sono riuscito ad aggiornare il ricettario. Le ricette qui sotto sono dell'ultimo caricamento."
+      )
+    ).toBeDefined();
+    const elenco = screen.getByRole("list", { name: "Ricette trovate" });
+    expect(within(elenco).getByText("Pasta all'aglio")).toBeDefined();
+    expect(within(elenco).getByText("Pasta al pomodoro")).toBeDefined();
+    expect(screen.queryByText("Non sono riuscito a cercare nel ricettario.")).toBeNull();
+
+    giu = false;
+    await userEvent.click(screen.getByRole("button", { name: "Riprova" }));
+    await waitFor(() => expect(screen.queryByText(/Non sono riuscito ad aggiornare/)).toBeNull());
+    expect(screen.getByText("Pasta all'aglio")).toBeDefined();
   });
 
   it("una ricerca fallita offre «Riprova», che riprova davvero", async () => {
@@ -842,6 +871,78 @@ describe("RecipeBookScreen", () => {
         )
       ).toBe(true)
     );
+  });
+
+  describe("uno zero a piscina piena", () => {
+    const zero = (lowerBound: boolean) => (path: string): Risposta => {
+      if (path.includes("/recipes/search?")) {
+        return [[], 200, lowerBound
+          ? { "X-Total-Count": "0", "X-Total-Count-Lower-Bound": "1" }
+          : { "X-Total-Count": "0" }];
+      }
+      return CODA_CON_CATEGORIE(path);
+    };
+    const cercaConCategoria = async () => {
+      renderScreen();
+      await userEvent.type(await screen.findByLabelText("Cerca nel ricettario"), "bulloni");
+      await apriFiltri();
+      await userEvent.selectOptions(await screen.findByLabelText("Categoria"), "Dolci e Desserts");
+    };
+
+    it("uno zero a piscina piena dice che ho guardato solo le più vicine", async () => {
+      stubRoutedFetch(zero(true));
+      await cercaConCategoria();
+
+      // il vuoto passa per le richieste di ogni passo (parole, poi categoria): si aspetta
+      // quello finale, che è l'unico con le parole e la categoria insieme
+      const corpo = await screen.findByText(/Nessuna ricetta in «Dolci e Desserts» con queste parole/);
+      expect(screen.getByRole("heading", { name: "Nessuna fra le più vicine" })).toBeInTheDocument();
+      expect(corpo.textContent).toMatch(
+        /Ho guardato solo le ricette più vicine a queste parole: senza parole, i filtri guardano tutto il ricettario\.$/
+      );
+    });
+
+    it("senza l'intestazione dice «Nessuna ricetta», senza la frase in più", async () => {
+      stubRoutedFetch(zero(false));
+      await cercaConCategoria();
+
+      // il vuoto passa per le richieste di ogni passo: si aspetta il corpo finale, o il
+      // «no» alla frase in più passerebbe a vuoto su uno stato intermedio
+      await screen.findByText(/Nessuna ricetta in «Dolci e Desserts» con queste parole/);
+      expect(screen.getByRole("heading", { name: "Nessuna ricetta" })).toBeInTheDocument();
+      expect(screen.queryByText(/Ho guardato solo/)).toBeNull();
+    });
+  });
+
+  it("una categoria ricordata che il ricettario non ha più si vede scelta", async () => {
+    saveFilters({ ...EMPTY_FILTERS, category: "Zuppe fredde" });
+    const fetchMock = stubRoutedFetch(CODA_CON_CATEGORIE);
+    renderScreen();
+
+    await screen.findByRole("button", { name: "Filtri, 1 attivo" });
+    await apriFiltri();
+    const menu = await screen.findByLabelText("Categoria");
+    expect(menu).toHaveValue("Zuppe fredde");
+    expect(within(menu).getByRole("option", { name: "Zuppe fredde" })).toBeInTheDocument();
+
+    await userEvent.selectOptions(menu, "Tutte");
+
+    expect(await screen.findByRole("button", { name: "Filtri" })).toBeInTheDocument();
+    await waitFor(() => expect(ultimaRicerca(fetchMock)).not.toContain("category="));
+  });
+
+  it("con le categorie che non arrivano, la ricordata resta nel menu", async () => {
+    saveFilters({ ...EMPTY_FILTERS, category: "Primi piatti" });
+    stubRoutedFetch((path) =>
+      path.includes("/recipes/categories") ? [{ detail: "errore" }, 500] : CODA_CON_CATEGORIE(path)
+    );
+    renderScreen();
+
+    await screen.findByText("Pasta all'aglio");
+    await apriFiltri();
+    const menu = await screen.findByLabelText("Categoria");
+    expect(menu).toHaveValue("Primi piatti");
+    expect(within(menu).getByRole("option", { name: "Tutte" })).toBeInTheDocument();
   });
 
   it("senza categorie nel ricettario il filtro non compare", async () => {

@@ -546,6 +546,23 @@ async def test_la_ricerca_manda_il_minimo_solo_a_piscina_piena(logged_client, mo
     assert "x-total-count-lower-bound" not in senza_minimo.headers
 
 
+async def test_la_ricerca_filtrata_a_zero_resta_un_minimo_a_piscina_piena(
+    logged_client, monkeypatch
+):
+    """Un totale zero di un filtro a piscina piena è ancora un minimo: la rotta lo
+    dice con `X-Total-Count-Lower-Bound: 1`, come per un totale diverso da zero."""
+    from app.api import recipes as recipes_api
+    from app.services.recipe_search import RecipeSearchPage
+
+    async def piena_e_vuota(*args, **kwargs):
+        return RecipeSearchPage([], 0, total_is_lower_bound=True)
+
+    monkeypatch.setattr(recipes_api, "search_recipes", piena_e_vuota)
+    risposta = await logged_client.get("/api/v1/recipes/search?q=zuppa&category=Dolci")
+    assert risposta.headers.get("x-total-count") == "0"
+    assert risposta.headers.get("x-total-count-lower-bound") == "1"
+
+
 async def test_il_dettaglio_ha_una_versione_che_cambia_col_procedimento(logged_client, cucina):
     created = await _create_recipe(logged_client, cucina)
     first = (await logged_client.get(f"/api/v1/recipes/{created['id']}")).json()
