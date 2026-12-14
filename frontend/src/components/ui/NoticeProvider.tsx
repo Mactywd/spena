@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { IconX } from "./icons";
 import { NOTICE_MS, NoticeContext, type NoticeInput } from "./noticeContext";
 
 /** L'avviso di conferma unico (spec T3 §3.5). Uno alla volta: il nuovo prende il posto
@@ -15,7 +16,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!current) return;
+    if (!current || current.sticky) return;
     const timer = setTimeout(() => setCurrent(null), NOTICE_MS);
     return () => clearTimeout(timer);
   }, [current]);
@@ -55,12 +56,27 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
                     {current.action.label}
                   </button>
                 )}
+                {current.sticky && (
+                  <button
+                    type="button"
+                    aria-label="Chiudi l'avviso"
+                    onClick={() => {
+                      const key = current.key;
+                      setCurrent((prev) => (prev?.key === key ? null : prev));
+                    }}
+                    className="flex min-h-11 min-w-11 shrink-0 items-center justify-center text-page"
+                  >
+                    <IconX aria-hidden="true" className="size-5" stroke={1.8} />
+                  </button>
+                )}
               </div>
-              <div
-                aria-hidden="true"
-                className="notice-timer h-0.5 origin-left bg-brand-tint"
-                style={{ animationDuration: `${NOTICE_MS}ms` }}
-              />
+              {!current.sticky && (
+                <div
+                  aria-hidden="true"
+                  className="notice-timer h-0.5 origin-left bg-brand-tint"
+                  style={{ animationDuration: `${NOTICE_MS}ms` }}
+                />
+              )}
             </div>
           )}
         </div>
