@@ -268,6 +268,7 @@ describe("PantryScreen", () => {
     expect(await screen.findByText("Non sono riuscito a mettere Mela in dispensa.")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Riprova" }));
     expect(await screen.findByText("In dispensa: Mela")).toBeDefined();
+    expect(screen.queryByText("Riprovo a mettere Mela in dispensa…")).toBeNull();
     expect(screen.getByRole("button", { name: "Annulla" })).toBeDefined();
     const bodies = spy.mock.calls
       .filter(([, init]) => init?.method === "POST")
@@ -1630,6 +1631,32 @@ describe("PantryScreen, la serie della scansione (S3, S14, S15, 2026-11-18)", ()
     release();
     expect(await screen.findByText("Non sono riuscito a togliere Fage Total 0% dalla dispensa.")).toBeDefined();
     expect(screen.getByRole("button", { name: "Chiudi l'avviso" })).toBeDefined();
+  });
+
+  it("un «Annulla» d'ingresso riprovato che riesce lo dice, al posto di «Riprovo…»", async () => {
+    const base = serieFinta(ITEMS, [P9], undefined);
+    let patches = 0;
+    const spy = vi.fn((url: unknown, init?: RequestInit) => {
+      if (init?.method !== "PATCH") return base(url, init);
+      patches += 1;
+      return Promise.resolve(
+        patches === 1
+          ? new Response(JSON.stringify({ detail: "no" }), { status: 500 })
+          : new Response(JSON.stringify(P9), { status: 200 })
+      );
+    });
+    vi.stubGlobal("fetch", spy);
+    renderScreen();
+    await scansiona();
+    await leggi("52010");
+    await screen.findByRole("heading", { name: "Codice a barre" });
+    const avviso = (await screen.findByText("In dispensa: Fage Total 0%", { exact: false })).closest(
+      '[role="status"]'
+    ) as HTMLElement;
+    fireEvent.click(within(avviso).getByRole("button", { name: "Annulla" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Riprova" }));
+    expect(await screen.findByText("Tolto dalla dispensa: Fage Total 0%")).toBeDefined();
+    expect(screen.queryByText("Riprovo a togliere Fage Total 0% dalla dispensa…")).toBeNull();
   });
 
   it("in serie la riga nuova non va in vista, basta l'avviso; chiuso il pannello va in vista l'ultima entrata", async () => {

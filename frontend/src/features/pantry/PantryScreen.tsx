@@ -236,6 +236,8 @@ export function PantryScreen() {
       () => {
         setUndoneEntryIds((prev) => new Set(prev).add(created.id));
         queryClient.invalidateQueries({ queryKey: ["pantry"] });
+        // il «Riprovo…» non deve restare dopo che la voce è uscita: il risultato lo sostituisce
+        if (retry) notice({ text: `Tolto dalla dispensa: ${label}` });
       },
       () =>
         notice({
