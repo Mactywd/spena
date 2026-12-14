@@ -9,11 +9,11 @@ import uuid
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.db.models.ingredient import Ingredient
 from app.db.models.nutrition import IngredientUnitGrams
-from app.db.models.recipe import RecipeSource
+from app.db.models.recipe import RecipeIngredient, RecipeSource
 from app.db.models.unit import Unit
 from app.repositories.recipes import create_recipe
 from app.repositories.units import apply_forms, ensure_unit, set_unit_forms
@@ -21,9 +21,11 @@ from app.services import registry
 from app.services.ingredient_nutrition import NutritionRefusal
 from app.services.unit_grams import (
     Weight,
+    WeightNote,
     apply_ai_grams,
     clear_grams,
     count_pending_pairs,
+    forget_emptied_ai_weights,
     pending_pairs,
     realign_weights,
     set_grams,
@@ -293,3 +295,50 @@ async def test_senza_unita_ricontrolla_tutto_e_non_tocca_le_righe_a_posto(db_ses
     await _riga(db_session, voci["uova"], None, "50", "ai")
 
     assert (await realign_weights(db_session)).total == 0
+
+
+@pytest.mark.parametrize(
+    ("chi", "svuotata", "tolto", "lasciato"),
+    [
+        ("ai", True, True, False),
+        ("human", True, False, True),
+        # la coppia ha ancora righe: il peso resta, e non si nomina
+        ("ai", False, False, False),
+        ("human", False, False, False),
+    ],
+)
+async def test_si_dimentica_il_peso_dell_ai_della_coppia_svuotata(
+    db_session, chi, svuotata, tolto, lasciato
+):
+    voci = await _mondo(db_session)
+    uova, aglio = voci["uova"], voci["aglio"]
+    spicchio = await _unita(db_session, "spicchio")
+    prima = [(coppia.ingredient_id, coppia.unit_id) for coppia in await used_pairs(db_session)]
+    if chi == "ai":
+        await apply_ai_grams(db_session, uova.id, None, Decimal("50"))
+    else:
+        await set_grams(db_session, uova.id, None, Decimal("50"))
+    # un peso di un'altra coppia, che ha ancora righe: non si tocca mai
+    await apply_ai_grams(db_session, aglio.id, spicchio, Decimal("5"))
+    if svuotata:
+        # la rilettura: le uova non si leggono più («2», «1 pezzo» → nessuna dose)
+        await db_session.execute(
+            update(RecipeIngredient.__table__)
+            .where(RecipeIngredient.__table__.c.ingredient_id == uova.id)
+            .values(quantity_value=None, quantity_unit_id=None)
+        )
+
+    esito = await forget_emptied_ai_weights(db_session, prima)
+
+    nota = WeightNote("uova", "pezzo", Decimal("50"), chi)
+    assert esito.dropped == ([nota] if tolto else [])
+    assert esito.kept == ([nota] if lasciato else [])
+    pesi = {
+        (riga.ingredient_id, riga.unit_id, riga.grams, riga.decided_by)
+        for riga in (await db_session.execute(select(IngredientUnitGrams))).scalars()
+    }
+    aglio_resta = (aglio.id, spicchio, Decimal("5"), "ai")
+    if tolto:
+        assert pesi == {aglio_resta}
+    else:
+        assert pesi == {aglio_resta, (uova.id, None, Decimal("50"), chi)}
