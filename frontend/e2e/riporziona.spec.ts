@@ -138,6 +138,47 @@ test("da una dose le altre seguono, lo stepper dice le porzioni che fa, e la cot
   }
 });
 
+// Misurata il 2026-12-01 a 375 px e non passata: `-mr-3` lascia il testo 4 px prima di
+// «q.b.»; `pr-3 -mr-3` lo porta a 0 px ma il riquadro finisce 2 px dentro «Sostituisci»
+// (313 contro 311); `-mr-4` lo porta a 0 px ma il riquadro finisce 6 px dentro (317).
+// Finché una terza strada non passa i tre controlli la prova resta `fixme`.
+test.fixme("la dose che si tocca finisce dove finisce quella fissa", async ({ page }) => {
+  await entra(page);
+  const r = await ricetta(page, 2);
+  try {
+    await page.goto(`/ricette/${r.id}`);
+    const dose = page.getByRole("button", { name: "160 g: riscala da farro" });
+    await expect(dose).toBeVisible();
+    // il bordo destro del testo, non del riquadro: il riquadro può sporgere. Stringhe e
+    // non funzioni, come `nonScorreDiLato`
+    const misure = (await page.evaluate(`(() => {
+      const bottone = [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "160 g: riscala da farro" || b.textContent === "160 g");
+      const range = document.createRange();
+      range.selectNodeContents(bottone);
+      const sale = [...document.querySelectorAll("li")].find((li) => li.textContent.includes("Sale"));
+      const fissa = [...sale.querySelectorAll("span")].find((x) => x.textContent === "q.b.");
+      return { testo: range.getBoundingClientRect().right, fissa: fissa.getBoundingClientRect().right, padding: getComputedStyle(bottone).paddingRight };
+    })()`)) as { testo: number; fissa: number; padding: string };
+    const bordoTesto = misure.testo;
+    const bordoFisso = misure.fissa;
+    const padding = misure.padding;
+    console.log(`misure dose: testo ${bordoTesto}, q.b. ${bordoFisso}, padding-right ${padding}`);
+    expect(Math.abs(bordoTesto - bordoFisso), "il testo della dose non è al bordo di «q.b.»").toBeLessThanOrEqual(1);
+
+    const riquadroDose = (await dose.boundingBox())!;
+    const riquadroSostituisci = (await page
+      .getByRole("button", { name: "Sostituisci farro" })
+      .boundingBox())!;
+    expect(
+      riquadroDose.x + riquadroDose.width,
+      "il riquadro della dose si sovrappone a «Sostituisci farro»"
+    ).toBeLessThanOrEqual(riquadroSostituisci.x);
+    await nonScorreDiLato(page, "il dettaglio con le dosi allineate");
+  } finally {
+    await r.elimina();
+  }
+});
+
 test("senza porzioni si riscala lo stesso, lo stepper resta fermo, e si torna alle dosi della ricetta", async ({
   page,
 }) => {

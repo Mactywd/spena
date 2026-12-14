@@ -171,9 +171,11 @@ describe("ChatThread", () => {
 
   it("una risposta vuota con l'avviso mostra solo l'avviso", () => {
     renderThread([message({ id: "a1", role: "assistant", text: "", status: "sent", notice: MAX_TURNS })]);
-    expect(screen.getByText(MAX_TURNS)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Riprova" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("listitem")[0].querySelectorAll("p:empty")).toHaveLength(0);
+    const item = screen.getAllByRole("listitem")[0];
+    // nessuna bolla, vuota o di spazi: il solo figlio è l'avviso
+    expect(item.children).toHaveLength(1);
+    expect(within(item.children[0] as HTMLElement).getByText(MAX_TURNS)).toBeInTheDocument();
   });
 
   it("`renderExtras` mette il suo contenuto sotto il messaggio giusto; senza, niente cambia", () => {

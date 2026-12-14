@@ -32,6 +32,7 @@ from app.core.db import SessionLocal
 from app.db.models.recipe_import import GIALLOZAFFERANO
 from app.db.models.unit import Unit
 from app.repositories.imports import (
+    ImportCounts,
     counts,
     known_urls,
     pending_terms,
@@ -76,6 +77,9 @@ class ImportRun:
     # le parole d'unità mai viste che la materializzazione ha depositato: nessuno le
     # decide da sé, e `main()` lo dice invece di lasciarle grezze per sempre
     new_units: int = 0
+    # gli ingredienti che l'AI ha creato (`Decided.created`): nascono senza figura, e
+    # `main()` dice che c'è `decide_emoji` da lanciare
+    new_ingredients: int = 0
 
 
 def _log(message: str) -> None:
@@ -98,6 +102,7 @@ class _Settled:
     decided: int = 0
     still_pending: int = 0
     new_units: int = 0
+    new_ingredients: int = 0
     asked: frozenset[uuid.UUID] = frozenset()
 
 
@@ -199,6 +204,7 @@ async def _settle(
     # coda, e il comando esce pulito. È la regola «mai un vicolo cieco».
     decided = 0
     still_pending = 0
+    new_ingredients = 0
     waiting = (
         await pending_terms(
             session, GIALLOZAFFERANO, limit=MAX_TERMS_PER_RUN, exclude=exclude
@@ -211,6 +217,7 @@ async def _settle(
             outcome = await decide_terms(session, waiting, client=llm_client)
             decided = outcome.applied
             still_pending = outcome.still_pending
+            new_ingredients = outcome.created
             if outcome.stopped is not None:
                 print(
                     f"riconoscimento fermato: {outcome.stopped.notice} "
@@ -230,6 +237,7 @@ async def _settle(
         decided=decided,
         still_pending=still_pending,
         new_units=await _count_units(session) - before,
+        new_ingredients=new_ingredients,
         asked=frozenset(term.id for term in waiting),
     )
 
@@ -257,7 +265,7 @@ async def run_import(
     return ImportRun(
         taken=pages.taken, skipped=pages.skipped, stopped_early=pages.stopped_early,
         decided=settled.decided, still_pending=settled.still_pending,
-        new_units=settled.new_units,
+        new_units=settled.new_units, new_ingredients=settled.new_ingredients,
     )
 
 
@@ -281,12 +289,12 @@ async def run_all(
     """
     urls = await _new_urls(session, client)
     todo = urls or []
-    taken = skipped = decided = new_units = still_pending = failures = fruitless = 0
+    taken = skipped = decided = new_units = new_ingredients = still_pending = failures = fruitless = 0
     stopped_early = urls is None
     asked: set[uuid.UUID] = set()
 
     async def settle_and_report(label: str) -> _Settled:
-        nonlocal decided, new_units, still_pending, fruitless
+        nonlocal decided, new_units, new_ingredients, still_pending, fruitless
         settled = await _settle(
             session, llm_client, exclude=frozenset(asked),
             ask_ai=fruitless < MAX_FRUITLESS_ROUNDS,
@@ -295,6 +303,7 @@ async def run_all(
         asked.update(settled.asked)
         decided += settled.decided
         new_units += settled.new_units
+        new_ingredients += settled.new_ingredients
         still_pending = settled.still_pending
         if settled.asked:
             fruitless = 0 if settled.decided else fruitless + 1
@@ -335,11 +344,45 @@ async def run_all(
     return ImportRun(
         taken=taken, skipped=skipped, stopped_early=stopped_early,
         decided=decided, still_pending=still_pending, new_units=new_units,
+        new_ingredients=new_ingredients,
     )
 
 
 async def _count_units(session: AsyncSession) -> int:
     return (await session.execute(select(func.count()).select_from(Unit))).scalar_one()
+
+
+def closing_lines(result: ImportRun, totals: ImportCounts) -> list[str]:
+    """Le righe che `main` stampa dopo il giro, nell'ordine in cui escono."""
+    lines = [
+        f"prese {result.taken} pagine, scartate {result.skipped}",
+        f"ricettario: {totals.imported} importate, {totals.pending_recipes} in attesa, "
+        f"{totals.skipped} scartate in tutto",
+    ]
+    if result.decided:
+        lines.append(f"{result.decided} ingredienti riconosciuti da sé")
+    if totals.pending_terms:
+        lines.append(
+            f"{totals.pending_terms} ingredienti da abbinare a mano: aprili dal "
+            "ricettario, alla riga in cima. Le ricette entrano da sé mentre decidi."
+        )
+    # La stessa riga di `reparse_quantities`: senza, le dosi delle ricette appena
+    # importate mostrano la parola grezza per sempre, perché niente in questo comando
+    # decide le unità e niente altro le guarda.
+    if result.new_units:
+        lines.append(
+            f"{result.new_units} unità di misura nuove: decidile con "
+            "python -m app.cli.decide_units"
+        )
+    # Lo stesso motivo di `decide_units` (vedi il commento in `_settle`): `decide_emoji`
+    # è una chiamata AI in più, dentro un comando che ne fa già una sua. Non lo si
+    # chiama da sé: si dice, e chi lancia decide.
+    if result.new_ingredients:
+        lines.append(
+            f"{result.new_ingredients} ingredienti nuovi, senza figura: decidila con "
+            "python -m app.cli.decide_emoji"
+        )
+    return lines
 
 
 async def main() -> None:
@@ -363,26 +406,8 @@ async def main() -> None:
         totals = await counts(session, GIALLOZAFFERANO)
         await session.commit()
 
-    print(f"prese {result.taken} pagine, scartate {result.skipped}")
-    print(
-        f"ricettario: {totals.imported} importate, {totals.pending_recipes} in attesa, "
-        f"{totals.skipped} scartate in tutto"
-    )
-    if result.decided:
-        print(f"{result.decided} ingredienti riconosciuti da sé")
-    if totals.pending_terms:
-        print(
-            f"{totals.pending_terms} ingredienti da abbinare a mano: aprili dal "
-            "ricettario, alla riga in cima. Le ricette entrano da sé mentre decidi."
-        )
-    # La stessa riga di `reparse_quantities`: senza, le dosi delle ricette appena
-    # importate mostrano la parola grezza per sempre, perché niente in questo comando
-    # decide le unità e niente altro le guarda.
-    if result.new_units:
-        print(
-            f"{result.new_units} unità di misura nuove: decidile con "
-            "python -m app.cli.decide_units"
-        )
+    for line in closing_lines(result, totals):
+        print(line)
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ from app.services.change_cards import (
     propose_card,
 )
 from app.services.meals import (
+    MEAL_GONE_MESSAGE,
     MealRefusal,
     MealRefusalCode,
     check_can_take_recipe,
@@ -367,6 +368,16 @@ async def test_chi_non_puo_ricevere_una_ricetta(db_session, frittata, case, code
         check_can_take_recipe(m)
     with pytest.raises(MealRefusal):
         await link_recipe(db_session, m, frittata)
+
+
+async def test_collegare_una_ricetta_a_un_pasto_sparito_dice_il_messaggio_comune(
+    db_session, frittata
+):
+    m = await create_meal(db_session, day=d(10), slot=D, dish="Frittata")
+    await delete_meal(db_session, m)
+    with pytest.raises(MealRefusal) as exc:
+        await link_recipe(db_session, m, frittata)
+    assert exc.value.message == MEAL_GONE_MESSAGE
 
 
 async def test_gli_avanzi_possibili(db_session):

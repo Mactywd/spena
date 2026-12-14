@@ -306,8 +306,9 @@ against the SDK's real message types. Spec:
   deletes it, and decisions from before 2026-09-28 carry `NULL` there and never
   delete either.
   Undo never refuses over recipes already cooked: the ids of their cooking events wait
-  in the page's `payload` under `cooking_event_ids`, and `materialize_ready` puts them
-  back on the rebuilt recipe (S9 §5.2).
+  in the page's `payload` under `cooking_event_ids` and, since R8, those of their variants
+  under `variant_recipe_ids` (`derived_from_id`, also `ON DELETE SET NULL`), and
+  `materialize_ready` puts both back on the rebuilt recipe (S9 §5.2).
 
   **A recipe the user edits or deletes is theirs** (R10): the first save of an edit, or
   the deletion, moves its import page to `adopted` in the same transaction, and nothing

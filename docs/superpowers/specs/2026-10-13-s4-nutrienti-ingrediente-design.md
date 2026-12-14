@@ -109,6 +109,7 @@ Reversibili; Mattia le rivede.
    nuovo li aggiorna tutti.
 6. La colonna `ingredients.composition_ref` (`String(60)`, «popolato in fase 3», mai scritta)
    **resta com'è**: toglierla ora litigherebbe al merge con S12, che ci scrive accanto. Un'`idea`.
+   Tolta il 2026-11-23 con la migrazione `0027` (ramo `night/pulizie`).
 7. **Il caricamento è prudente**: se mancano `alim_code` o `alim_nom_fr`, se manca una delle
    quattro colonne d'obbligo (energia, proteine, carboidrati, grassi), o se una colonna
    riconosciuta porta un'unità diversa da quella del vocabolario («Fer (µg/100 g)» contro i mg),

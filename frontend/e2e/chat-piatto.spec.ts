@@ -46,7 +46,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByLabel("Aggiungi alla lista")).toBeVisible();
 });
 
-test("senza token la chat lo dice, e il messaggio resta", async ({ page }) => {
+test("senza chiave la chat lo dice, e il messaggio resta", async ({ page }) => {
   const trovate = (await (await page.request.get("/api/v1/ingredients/search?q=uova")).json()) as {
     id: string;
     name: string;

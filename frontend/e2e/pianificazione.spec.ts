@@ -87,7 +87,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByLabel("Aggiungi alla lista")).toBeVisible();
 });
 
-test("senza token la pianificazione lo dice, e il testo resta", async ({ page }) => {
+test("senza chiave la pianificazione lo dice, e il testo resta", async ({ page }) => {
   await page.getByRole("link", { name: "Pasti", exact: true }).click();
   await expect(page).toHaveURL(/\/pasti$/);
   await page.getByRole("link", { name: "Pianifica con Claude" }).click();
@@ -119,7 +119,7 @@ test("la bozza entra nella settimana", async ({ page }) => {
 
     await expect(page.getByText("Pasti messi nella settimana.")).toBeVisible();
     await expect(bozza.getByText("Messa nella settimana.")).toBeVisible();
-    // il seguito parte da solo; senza token il 503 lo rimette nel campo, con l'avviso
+    // il seguito parte da solo; senza chiave il 503 lo rimette nel campo, con l'avviso
     const campo = page.getByLabel("Messaggio per Claude");
     await expect(campo).toHaveValue(/^Ho messo nella settimana come bozza: .*Mandami le cose da mettere in lista\.$/);
     await expect(campo).toHaveValue(new RegExp(BOZZA_PRANZO));

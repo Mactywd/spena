@@ -190,8 +190,11 @@ function IngredientRow({
           (line.anchorable ? (
             // R2, secondo modo: una dose che si riscala si tocca. Un pulsante leggero,
             // sottolineato a puntini (il segno che si tocca), alto 44 px senza alzare la
-            // riga (`-my-2.5` restituisce il `py-2.5` della riga); `-mr-3` riporta il testo
-            // verso il bordo, dove stanno le dosi che non si toccano. La dose fissata in
+            // riga (`-my-2.5` restituisce il `py-2.5` della riga); `-mr-3` resta con il testo
+            // 4 px prima delle dosi fisse: misurato il 2026-12-01 a 375 px, `pr-3 -mr-3`
+            // allinea il testo ma il riquadro finisce 2 px dentro «Sostituisci …», e `-mr-4`
+            // allinea ma va 6 px dentro; il criterio è il `test.fixme` di
+            // `e2e/riporziona.spec.ts` (vedi le sue misure). La dose fissata in
             // grassetto dentro un `<strong>`: una seconda classe di colore o di peso sul
             // pulsante litigherebbe con quella di `ghost` nel CSS compilato
             <Button

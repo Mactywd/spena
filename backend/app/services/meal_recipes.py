@@ -38,6 +38,7 @@ from app.repositories.recipes import (
 from app.schemas.recipe import RecipeFields, RecipeIngredientIn
 from app.services.ingredient_match import ingredient_for_new_name
 from app.services.meals import (
+    MEAL_GONE_MESSAGE,
     link_recipe,
     refuse_if_no_recipe_here,
     release_recipe,
@@ -118,7 +119,6 @@ INGREDIENT_GONE_MESSAGE = (
     "Un ingrediente della versione di prima non c'è più: correggi la ricetta dal modulo."
 )
 CREATE_ONLY_MESSAGE = "Il pasto ha già una ricetta: non riscriverla."
-MEAL_GONE_MESSAGE = "Il pasto non esiste più."
 RECIPE_DELETED_MESSAGE = (
     "La ricetta di questo pasto è stata eliminata: Mattia deve ripristinarla prima."
 )

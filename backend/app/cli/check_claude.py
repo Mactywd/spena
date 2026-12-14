@@ -6,12 +6,14 @@
 Senza argomenti non usa la rete: stampa la versione dell'SDK, lancia il binario di
 Claude Code con `--version` (con un HOME temporaneo) e dice se la chiave API c'è, mai il suo
 valore. Avvisa se nell'ambiente c'è `CLAUDE_CODE_OAUTH_TOKEN`, che la chat spegne (mai il
-valore). Esce con 1 se il binario manca o non parte. Con `--prova` fa una sola chiamata
-minima a Claude, per Mattia dopo il deploy.
+valore), e `ANTHROPIC_BASE_URL`, che il CLI eredita (mai l'indirizzo). Esce con 1 se il
+binario manca o non parte. Con `--prova` fa una sola chiamata minima a Claude, per Mattia
+dopo il deploy.
 """
 
 import argparse
 import asyncio
+import contextlib
 import os
 import subprocess
 import sys
@@ -29,17 +31,35 @@ from app.services.claude.client import SdkClaudeClient, TurnFailed, TurnFinished
 
 async def _prova() -> int:
     """Un giro minimo con il client di produzione: «prova: ok» o «prova: <avviso>»."""
+    try:
+        return await _giro()
+    finally:
+        # La `query()` dell'SDK ha tre generatori e `aclosing` ne chiude uno: gli altri li
+        # chiude il finalizzatore con un task. Lo aspettiamo (al massimo 5 s), così la
+        # chiusura del CLI finisce prima che `asyncio.run` esca.
+        await asyncio.sleep(0)
+        altri = asyncio.all_tasks() - {asyncio.current_task()}
+        if altri:
+            await asyncio.wait(altri, timeout=5)
+
+
+async def _giro() -> int:
     client = SdkClaudeClient()
-    async for event in client.run(
-        system_prompt="Rispondi solo: ok", prompt="ok?", tools=[], effort="low", max_turns=1
-    ):
-        if isinstance(event, TurnFinished):
-            print("prova: ok")
-            return 0
-        if isinstance(event, TurnFailed):
-            f = event.failure
-            print(f"prova: {failure_notice(f.kind, f.resets_at, datetime.now(UTC))}")
-            return 1
+    # `aclosing`: uscire da un `async for` non chiude il generatore (PEP 533), e a chiuderlo
+    # ci penserebbe `shutdown_asyncgens` di `asyncio.run`, tutti i generatori insieme.
+    async with contextlib.aclosing(
+        client.run(
+            system_prompt="Rispondi solo: ok", prompt="ok?", tools=[], effort="low", max_turns=1
+        )
+    ) as events:
+        async for event in events:
+            if isinstance(event, TurnFinished):
+                print("prova: ok")
+                return 0
+            if isinstance(event, TurnFailed):
+                f = event.failure
+                print(f"prova: {failure_notice(f.kind, f.resets_at, datetime.now(UTC))}")
+                return 1
     print(f"prova: {failure_notice(FailureKind.INTERRUPTED, None, datetime.now(UTC))}")
     return 1
 
@@ -75,6 +95,12 @@ def main(argv: list[str]) -> int:
         print(
             "attenzione: CLAUDE_CODE_OAUTH_TOKEN è nell'ambiente; la chat lo ignora e usa la "
             "chiave API."
+        )
+    if os.environ.get("ANTHROPIC_BASE_URL"):
+        # mai il valore: un indirizzo può portare dentro un utente e una password
+        print(
+            "attenzione: ANTHROPIC_BASE_URL è nell'ambiente; il CLI di Claude Code la eredita e "
+            "manderebbe la chiave API a quell'indirizzo."
         )
 
     if args.prova:
