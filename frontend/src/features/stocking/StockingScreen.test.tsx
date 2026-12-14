@@ -1415,6 +1415,26 @@ describe("StockingScreen", () => {
       );
     });
 
+    it("una confezione in più lasciata senza scelta lo dice, e non parte", async () => {
+      const spy = stubRoutedFetch((path) =>
+        path.endsWith("/shopping-list/stock") ? [{ created: 1 }, 201] : [CHECKED]
+      );
+      renderScreen();
+      await userEvent.click(await screen.findByRole("button", { name: /Sfuso.*mele/i }));
+      await userEvent.click(screen.getByRole("button", { name: "+ un'altra confezione di mele" }));
+
+      // la frase sta sotto «Confezione 2», e solo lì: la prima confezione è scelta
+      expect(screen.getByText("Confezione 2")).toBeDefined();
+      expect(screen.getAllByText("Senza una scelta non entra in dispensa.")).toHaveLength(1);
+      // il pulsante conta solo la confezione con la scelta, e il corpo ne manda una sola
+      await userEvent.click(screen.getByRole("button", { name: "Metti in dispensa 1" }));
+      await vi.waitFor(() =>
+        expect(postBody(spy, "/shopping-list/stock").entries).toEqual([
+          { shopping_item_id: "s2", ingredient_id: "i2", product_id: null, expires_on: null, barcode: null },
+        ])
+      );
+    });
+
     it("ogni confezione ha la sua scelta e la sua scadenza", async () => {
       const spy = stubRoutedFetch((path) => {
         if (path.includes("/products/search")) return [[FAGE]];

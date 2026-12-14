@@ -48,6 +48,7 @@ function Harness(props: {
   label: string | null;
   onResolved: (resolution: Resolution, ingredient: ResolverIngredient) => void;
   onCancel: (trigger: string) => void;
+  onRememberCode?: (code: string | null) => void;
 }) {
   const [code, setCode] = useState<string | undefined>(undefined);
   return (
@@ -55,7 +56,10 @@ function Harness(props: {
       {...props}
       start="scanner"
       rememberedCode={code}
-      onRememberCode={(next) => setCode(next ?? undefined)}
+      onRememberCode={(next) => {
+        props.onRememberCode?.(next);
+        setCode(next ?? undefined);
+      }}
     />
   );
 }
@@ -63,10 +67,12 @@ function Harness(props: {
 function renderResolver(over: { ingredient?: ResolverIngredient | null; label?: string | null } = {}) {
   const onResolved = vi.fn();
   const onCancel = vi.fn();
+  const onRememberCode = vi.fn();
   const client = createTestQueryClient();
   render(
     <QueryClientProvider client={client}>
       <Harness
+        onRememberCode={onRememberCode}
         ingredient={over.ingredient === undefined ? YOGURT : over.ingredient}
         label={over.label === undefined ? "yogurt greco" : over.label}
         onResolved={onResolved}
@@ -74,7 +80,7 @@ function renderResolver(over: { ingredient?: ResolverIngredient | null; label?: 
       />
     </QueryClientProvider>
   );
-  return { onResolved, onCancel };
+  return { onResolved, onCancel, onRememberCode };
 }
 
 async function readCode(code: string) {
@@ -108,6 +114,39 @@ describe("ProductResolver", () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     expect(onResolved).not.toHaveBeenCalled();
+  });
+
+  it("un codice non letto il cui esito arriva dopo «Annulla» non si ricorda", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; }))
+    );
+    const { onRememberCode } = renderResolver();
+    await readCode("52010");
+    await userEvent.click(screen.getByRole("button", { name: "Annulla" }));
+    await act(async () => {
+      answer(respond({ detail: "boom" }, 500));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(onRememberCode).not.toHaveBeenCalledWith("52010");
+  });
+
+  it("un esito «nuovo al catalogo» dopo «Annulla» non cambia il codice ricordato", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; }))
+    );
+    const { onRememberCode } = renderResolver();
+    await readCode("52010");
+    await userEvent.click(screen.getByRole("button", { name: "Annulla" }));
+    onRememberCode.mockClear();
+    await act(async () => {
+      answer(respond(UNKNOWN));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(onRememberCode).not.toHaveBeenCalled();
   });
 
   it("senza ingrediente, il prodotto di qualunque ingrediente risolve, col suo ingrediente", async () => {

@@ -90,6 +90,7 @@ export function ProductResolver({
   onResolved,
   onStep,
   onCancel,
+  focusScanner = false,
 }: {
   /** Di che cosa, nei titoli dei pannelli. `null`: la scansione dalla Dispensa, che
    * parte senza; dopo la scelta dell'ingrediente i titoli dicono il suo nome. */
@@ -104,6 +105,9 @@ export function ProductResolver({
    * sparito, e chi ospita il resolver sa dove rimetterlo. */
   onStep?: (trigger: PanelTrigger) => void;
   onCancel: (trigger: PanelTrigger) => void;
+  /** Gli scanner che monta prendono il fuoco se è caduto sul `body` (la serie della
+   * Dispensa). Spento in «Sistema la spesa»: lì lo rimette la riga. */
+  focusScanner?: boolean;
 }) {
   const [first] = useState<Step>(() =>
     start === "scanner" ? { kind: "scanner" } : { kind: "catalog" }
@@ -219,6 +223,7 @@ export function ProductResolver({
     return (
       <ScannerPanel
         key={scannerRound}
+        takeFocus={focusScanner}
         label={label}
         ingredientId={ingredient?.id ?? null}
         onProduct={(product) =>
@@ -230,7 +235,11 @@ export function ProductResolver({
           )
         }
         onNewCode={(code, suggestion) => proceedWithNewCode(step, code, suggestion)}
-        onUnlinkedCode={onRememberCode}
+        // la stessa guardia dell'esito tardivo (`resolveFrom`, `isOpen`): prima mancava qui, e
+        // un codice letto prima di «Annulla» si ricordava o si dimenticava a scanner chiuso
+        onUnlinkedCode={(code) => {
+          if (isOpen(step)) onRememberCode(code);
+        }}
         onCreateByHand={(code, lookedUp) => openProductForm("scanner", code, lookedUp)}
         onCancel={() => close(step)}
       />

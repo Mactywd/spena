@@ -33,7 +33,9 @@ function stubLookup(answer: BarcodeLookup | "down") {
   return spy;
 }
 
-function renderPanel(over: { label?: string | null; ingredientId?: string | null } = {}) {
+function renderPanel(
+  over: { label?: string | null; ingredientId?: string | null; takeFocus?: boolean } = {}
+) {
   const props = {
     onProduct: vi.fn(), onNewCode: vi.fn(), onUnlinkedCode: vi.fn(), onCreateByHand: vi.fn(),
     onCancel: vi.fn(),
@@ -44,6 +46,7 @@ function renderPanel(over: { label?: string | null; ingredientId?: string | null
       <ScannerPanel
         label={over.label === undefined ? "yogurt greco" : over.label}
         ingredientId={over.ingredientId === undefined ? "i1" : over.ingredientId}
+        takeFocus={over.takeFocus}
         {...props}
       />
     </QueryClientProvider>
@@ -193,5 +196,27 @@ describe("ScannerPanel", () => {
     await userEvent.type(screen.getByLabelText("Codice a barre"), "8009876543217{Enter}");
     await waitFor(() => expect(onProduct).toHaveBeenCalledWith(PARMIGIANO));
     expect(screen.queryByText(/di un altro ingrediente/)).toBeNull();
+  });
+
+  it("con `takeFocus`, il fuoco caduto va al titolo", () => {
+    stubLookup(lookup({}));
+    renderPanel({ takeFocus: true });
+    expect(screen.getByRole("heading", { name: "Codice a barre per «yogurt greco»" })).toHaveFocus();
+  });
+
+  it("con `takeFocus`, un fuoco che sta altrove resta lì", () => {
+    stubLookup(lookup({}));
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    outside.focus();
+    renderPanel({ takeFocus: true });
+    expect(outside).toHaveFocus();
+    outside.remove();
+  });
+
+  it("senza `takeFocus` non lo prende", () => {
+    stubLookup(lookup({}));
+    renderPanel();
+    expect(screen.getByRole("heading", { name: "Codice a barre per «yogurt greco»" })).not.toHaveFocus();
   });
 });

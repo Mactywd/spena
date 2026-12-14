@@ -1,18 +1,11 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { ExpiryField } from "./ExpiryField";
+import { ResolutionButtons } from "./ResolutionButtons";
 import { ResolutionNote } from "./ResolutionNote";
 import { useReturnFocus } from "./useReturnFocus";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
-import { IconToolbar } from "../../components/ui/IconToolbar";
-import {
-  IconBarcode,
-  IconLink,
-  IconListSearch,
-  IconRefresh,
-  IconReplace,
-  IconScale,
-} from "../../components/ui/icons";
+import { IconLink, IconRefresh } from "../../components/ui/icons";
 import { revealAtTop } from "../../lib/revealAtTop";
 import { capitalizeFirst } from "../../lib/text";
 import type { FocusTarget, PanelTrigger, Resolution } from "./stockingView";
@@ -94,41 +87,15 @@ export function StockingRow({
           </p>
           {resolution && <ResolutionNote resolution={resolution} />}
         </div>
-        {resolution ? (
-          // «Cambia» non è più un'azione principale: un'icona, grigia (spec §4.3)
-          <span data-trigger="change" className="contents">
-            <Button
-              variant="ghost"
-              icon={IconReplace}
-              label={`Cambia la scelta per ${name}`}
-              onClick={onChange}
-            />
-          </span>
-        ) : ingredientId ? (
-          <IconToolbar label={`Come entra in dispensa: ${name}`}>
-            <span data-trigger="scanner" className="contents">
-              <Button
-                variant="ghost"
-                icon={IconBarcode}
-                label={`Codice a barre per ${name}`}
-                onClick={() => onOpen("scanner")}
-              />
-            </span>
-            <span data-trigger="catalog" className="contents">
-              <Button
-                variant="ghost"
-                icon={IconListSearch}
-                label={`Cerca a catalogo per ${name}`}
-                onClick={() => onOpen("catalog")}
-              />
-            </span>
-            <Button
-              variant="ghost"
-              icon={IconScale}
-              label={`Sfuso, senza marca: ${name}`}
-              onClick={onLoose}
-            />
-          </IconToolbar>
+        {resolution || ingredientId ? (
+          <ResolutionButtons
+            name={name}
+            resolution={resolution}
+            triggerAttribute="data-trigger"
+            onOpen={onOpen}
+            onLoose={onLoose}
+            onChange={onChange}
+          />
         ) : (
           // la voce non abbinata è chiusa: una riga con «Abbina» (dal giro: il blocco
           // aperto occupava una schermata e mezza per voce). Un pulsante da solo: icona

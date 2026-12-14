@@ -137,6 +137,34 @@ describe("PantryRow", () => {
     expect(onRemove).toHaveBeenCalled();
   });
 
+  it("il campo data aperto tiene il fuoco mentre una scrittura è in volo", () => {
+    const handlers = {
+      onStatus: vi.fn(),
+      onRemove: vi.fn(),
+      onRestock: vi.fn(),
+      onExpiry: vi.fn().mockResolvedValue(undefined),
+      onRevealed: vi.fn(),
+    };
+    const row = (busy: boolean) => (
+      <MemoryRouter>
+        <ul>
+          <PantryRow item={BASE} busy={busy} failed={false} listed={false} reveal={false} {...handlers} />
+        </ul>
+      </MemoryRouter>
+    );
+    const { rerender } = render(row(false));
+    fireEvent.click(screen.getByRole("button", { name: "+ scadenza per Total 0%" }));
+    const campo = screen.getByLabelText("Scadenza di Total 0%");
+    expect(campo).toHaveFocus();
+    rerender(row(true));
+    const dopo = screen.getByLabelText("Scadenza di Total 0%");
+    expect(dopo).toBe(campo);
+    expect(dopo).toHaveFocus();
+    expect(dopo).toHaveAttribute("readonly");
+    expect(dopo).toHaveAttribute("aria-disabled", "true");
+    expect(dopo.hasAttribute("disabled")).toBe(false);
+  });
+
   it("mentre una scrittura è in volo i controlli sono spenti", () => {
     const { onStatus, onRestock, onRemove } = renderRow({ status: "finished" }, { busy: true });
     // le tacche con `aria-disabled` e non `disabled`: così il fuoco resta dove le

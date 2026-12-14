@@ -37,9 +37,14 @@ export function CategorySelect({
       <select
         aria-label={accessibleLabel ?? label}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
-        disabled={disabled}
-        className="mt-1.5"
+        // `aria-disabled` e non `disabled`: il nativo toglie il fuoco a chi è nel campo
+        // mentre si salva (pulizie del 2026-10-13). Il cambio si ignora, e il valore
+        // controllato resta quello di prima
+        aria-disabled={disabled || undefined}
+        onChange={(event) => {
+          if (!disabled) onChange(event.target.value);
+        }}
+        className="mt-1.5 aria-disabled:text-ink-faint"
       >
         {FOOD_CATEGORIES.map((category) => (
           <option key={category} value={category}>

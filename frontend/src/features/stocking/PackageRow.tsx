@@ -1,17 +1,11 @@
 import { useRef, type ReactNode } from "react";
 import { ExpiryField } from "./ExpiryField";
+import { ResolutionButtons } from "./ResolutionButtons";
 import { ResolutionNote } from "./ResolutionNote";
 import { useReturnFocus } from "./useReturnFocus";
 import type { FocusTarget, Resolution } from "./stockingView";
 import { Button } from "../../components/ui/Button";
-import { IconToolbar } from "../../components/ui/IconToolbar";
-import {
-  IconBarcode,
-  IconListSearch,
-  IconReplace,
-  IconScale,
-  IconX,
-} from "../../components/ui/icons";
+import { IconX } from "../../components/ui/icons";
 
 /** Una confezione in più di una voce di «Sistema la spesa» (S3 §10.2, decisa da Mattia
  * il 2026-10-07): da «prosciutto cotto» due vaschette con due scadenze, da «yogurt» una
@@ -61,43 +55,20 @@ export function PackageRow({
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1 break-words">
           <p className="text-sm font-medium">Confezione {index}</p>
-          {resolution && <ResolutionNote resolution={resolution} />}
+          {resolution ? (
+            <ResolutionNote resolution={resolution} />
+          ) : (
+            <p className="text-xs text-ink-soft">Senza una scelta non entra in dispensa.</p>
+          )}
         </div>
-        {resolution ? (
-          <span data-package-trigger="change" className="contents">
-            <Button
-              variant="ghost"
-              icon={IconReplace}
-              label={`Cambia la scelta per ${which}`}
-              onClick={onChange}
-            />
-          </span>
-        ) : (
-          <IconToolbar label={`Come entra in dispensa: ${which}`}>
-            <span data-package-trigger="scanner" className="contents">
-              <Button
-                variant="ghost"
-                icon={IconBarcode}
-                label={`Codice a barre per ${which}`}
-                onClick={() => onOpen("scanner")}
-              />
-            </span>
-            <span data-package-trigger="catalog" className="contents">
-              <Button
-                variant="ghost"
-                icon={IconListSearch}
-                label={`Cerca a catalogo per ${which}`}
-                onClick={() => onOpen("catalog")}
-              />
-            </span>
-            <Button
-              variant="ghost"
-              icon={IconScale}
-              label={`Sfuso, senza marca: ${which}`}
-              onClick={onLoose}
-            />
-          </IconToolbar>
-        )}
+        <ResolutionButtons
+          name={which}
+          resolution={resolution}
+          triggerAttribute="data-package-trigger"
+          onOpen={onOpen}
+          onLoose={onLoose}
+          onChange={onChange}
+        />
         <Button
           variant="ghost"
           icon={IconX}

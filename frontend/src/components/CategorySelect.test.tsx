@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CategorySelect } from "./CategorySelect";
 
@@ -36,5 +36,16 @@ describe("CategorySelect", () => {
     );
     expect(screen.getByRole("combobox", { name: "Reparto per «speck»" })).toHaveValue("carne");
     expect(screen.getByText("Reparto")).toBeInTheDocument();
+  });
+
+  it("spento non si spegne: `aria-disabled`, mai `disabled`, e il cambio si ignora", () => {
+    const onChange = vi.fn();
+    render(<CategorySelect value="altro" onChange={onChange} disabled />);
+    const reparto = screen.getByRole("combobox", { name: "Reparto" });
+    expect(reparto).toHaveAttribute("aria-disabled", "true");
+    expect(reparto.hasAttribute("disabled")).toBe(false);
+    fireEvent.change(reparto, { target: { value: "latticini" } });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(reparto).toHaveValue("altro");
   });
 });

@@ -4,6 +4,7 @@ import {
   attentionCounts,
   enteredNotice,
   expiringText,
+  failedText,
   expiryCounts,
   expirySummary,
   finishedText,
@@ -302,25 +303,47 @@ describe("sectionOpen", () => {
 });
 
 describe("attentionCounts", () => {
-  const casi: [string, PantryItem[], { finished: number; expiring: number }][] = [
-    ["niente da dire", [item({}), item({ status: "low" })], { finished: 0, expiring: 0 }],
-    ["una finita", [item({ status: "finished" }), item({})], { finished: 1, expiring: 0 }],
+  const casi: [string, PantryItem[], { failed: number; finished: number; expiring: number }][] = [
+    ["niente da dire", [item({}), item({ status: "low" })], { failed: 0, finished: 0, expiring: 0 }],
+    ["una finita", [item({ status: "finished" }), item({})], { failed: 0, finished: 1, expiring: 0 }],
     [
       "in scadenza e oltre la scadenza contano tutte e due",
       [
         item({ expires_on: "2026-10-10", expiry: "soon" }),
         item({ expires_on: "2026-10-01", expiry: "expired" }),
       ],
-      { finished: 0, expiring: 2 },
+      { failed: 0, finished: 0, expiring: 2 },
     ],
     [
       "una finita con la scadenza conta una volta, come finita (come nel riepilogo)",
       [item({ status: "finished", expires_on: "2026-10-10", expiry: "soon" })],
-      { finished: 1, expiring: 0 },
+      { failed: 0, finished: 1, expiring: 0 },
     ],
   ];
   it.each(casi)("%s", (_caso, rows, atteso) => {
     expect(attentionCounts(rows)).toEqual(atteso);
+  });
+});
+
+describe("attentionCounts con le modifiche non salvate", () => {
+  it("conta le righe rifiutate del reparto, e una finita rifiutata conta in tutti e due", () => {
+    const rows = [
+      item({ id: "a" }),
+      item({ id: "b", status: "finished" }),
+      item({ id: "c" }),
+    ];
+    expect(attentionCounts(rows, new Set(["a", "b", "zzz"]))).toEqual({
+      failed: 2,
+      finished: 1,
+      expiring: 0,
+    });
+  });
+});
+
+describe("failedText", () => {
+  it("si accorda al plurale", () => {
+    expect(failedText(1)).toBe("1 modifica non salvata");
+    expect(failedText(3)).toBe("3 modifiche non salvate");
   });
 });
 

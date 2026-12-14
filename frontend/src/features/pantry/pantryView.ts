@@ -199,14 +199,23 @@ export function sectionOpen(category: string, view: SectionView): boolean {
  * hanno il loro «In lista» da toccare, e quelle in scadenza o oltre, che hanno un tempo
  * che corre. Una finita conta una volta, come finita: è la regola del riepilogo in cima
  * (`isExpiring` lascia fuori le finite). */
-export function attentionCounts(rows: PantryItem[]): { finished: number; expiring: number } {
+export function attentionCounts(
+  rows: PantryItem[],
+  failedIds: ReadonlySet<string> = new Set()
+): { failed: number; finished: number; expiring: number } {
+  let failed = 0;
   let finished = 0;
   let expiring = 0;
   for (const row of rows) {
+    if (failedIds.has(row.id)) failed += 1;
     if (row.status === "finished") finished += 1;
     else if (isExpiring(row)) expiring += 1;
   }
-  return { finished, expiring };
+  return { failed, finished, expiring };
+}
+
+export function failedText(count: number): string {
+  return count === 1 ? "1 modifica non salvata" : `${count} modifiche non salvate`;
 }
 
 export function finishedText(count: number): string {

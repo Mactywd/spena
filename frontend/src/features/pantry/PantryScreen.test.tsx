@@ -235,6 +235,48 @@ describe("PantryScreen", () => {
     ).toBeNull();
   });
 
+  it("un ingresso fallito a pannello chiuso lo dice l'avviso, e «Riprova» lo rimette", async () => {
+    const created = { ...ITEMS[2], id: "p9" };
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let posts = 0;
+    const spy = vi.fn((url: unknown, init?: RequestInit) => {
+      const path = String(url);
+      if (init?.method === "POST") {
+        posts += 1;
+        if (posts === 1) {
+          return gate.then(() => new Response(JSON.stringify({ detail: "no" }), { status: 500 }));
+        }
+        return Promise.resolve(new Response(JSON.stringify(created), { status: 201 }));
+      }
+      const body = path.includes("/shopping-list") ? [] : path.includes("/ingredients") ? [MELA] : ITEMS;
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    });
+    vi.stubGlobal("fetch", spy);
+    renderScreen();
+    await screen.findByText("Total 0%");
+    fireEvent.change(screen.getByLabelText("Cerca o aggiungi in dispensa"), { target: { value: "mel" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aggiungi in dispensa" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Mela" }));
+    fireEvent.click(await screen.findByRole("button", { name: "+ scadenza per Mela" }));
+    fireEvent.change(screen.getByLabelText("Scadenza di Mela"), { target: { value: "2026-10-20" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Metti in dispensa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chiudi l'aggiunta" }));
+    release();
+    expect(await screen.findByText("Non sono riuscito a mettere Mela in dispensa.")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Riprova" }));
+    expect(await screen.findByText("In dispensa: Mela")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Annulla" })).toBeDefined();
+    const bodies = spy.mock.calls
+      .filter(([, init]) => init?.method === "POST")
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0].expires_on).toBe("2026-10-20");
+    expect(bodies[1]).toEqual(bodies[0]);
+  });
+
   it("un'aggiunta rifiutata lo dice nella scheda dell'aggiunta, che resta aperta", async () => {
     stubRoutedFetch((path, init) => {
       if (path.includes("/shopping-list")) return [[], 200];
@@ -1147,6 +1189,47 @@ describe("PantryScreen, i reparti che si chiudono (S15)", () => {
     fireEvent.click(reparto("Frutta"));
     expect(reparto("Frutta")).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("link", { name: "Mela" })).toBeNull();
+  });
+
+  it("un reparto chiuso dice la modifica non salvata", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let patches = 0;
+    const json = (body: unknown, status: number) => new Response(JSON.stringify(body), { status });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: unknown, init?: RequestInit) => {
+        if (init?.method === "PATCH") {
+          patches += 1;
+          return patches === 1
+            ? gate.then(() => json({ detail: "no" }, 500))
+            : Promise.resolve(json({ ...ITEMS[0], status: "low" }, 200));
+        }
+        return Promise.resolve(json(String(url).includes("/shopping-list") ? [] : ITEMS, 200));
+      })
+    );
+    renderScreen();
+    const row = (await screen.findByText("Total 0%")).closest("li")!;
+    fireEvent.click(within(row).getByRole("radio", { name: "Quasi finito" }));
+    await waitFor(() => expect(patches).toBe(1));
+    const latticini = reparto("Latticini");
+    fireEvent.click(latticini);
+    expect(latticini).toHaveAttribute("aria-expanded", "false");
+    release();
+    await waitFor(() => expect(latticini).toHaveAccessibleName(/1\s+modifica\s+non\s+salvata/));
+    expect(latticini).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(latticini);
+    const again = (await screen.findByText("Total 0%")).closest("li")!;
+    expect(await within(again).findByRole("alert")).toHaveTextContent(/non sono riuscito/i);
+
+    fireEvent.click(within(again).getByRole("radio", { name: "Quasi finito" }));
+    await waitFor(() => expect(patches).toBe(2));
+    await waitFor(() => expect(within(again).queryByRole("alert")).toBeNull());
+    fireEvent.click(latticini);
+    expect(latticini).not.toHaveAccessibleName(/non\s+salvata/);
   });
 
   it("la voce aggiunta in un reparto chiuso lo apre prima di portarla in vista, e lo salva aperto", async () => {

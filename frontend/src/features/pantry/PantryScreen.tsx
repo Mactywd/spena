@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -9,9 +9,11 @@ import { ActionBar } from "../../components/ui/ActionBar";
 import { IconBarcode, IconCalendarEvent, IconPlus, IconSearch, IconX } from "../../components/ui/icons";
 import { useNotice } from "../../components/ui/noticeContext";
 import { DirectEntry, type EntryDoor } from "./DirectEntry";
+import { entryBody, entryLabel, type EntryChoice } from "./entryView";
 import { PantryRow } from "./PantryRow";
 import {
   attentionCounts,
+  failedText,
   enteredNotice,
   expiringText,
   finishedText,
@@ -27,7 +29,7 @@ import {
 import { useCollapsedSections } from "./collapsedSections";
 import { loadWorld, saveWorld } from "./pantryWorld";
 import { WorldSelector } from "./WorldSelector";
-import { fetchPantry, patchPantryItem, restockPantryItem } from "./api";
+import { addPantryItem, fetchPantry, patchPantryItem, restockPantryItem } from "./api";
 import { fetchShoppingList } from "../shopping-list/api";
 import { ShoppingEntryCard } from "../shopping-list/ShoppingEntryCard";
 import type { PantryItem, PantryStatus } from "../../domain/types";
@@ -36,14 +38,21 @@ import type { PantryItem, PantryStatus } from "../../domain/types";
  * hanno il loro «In lista» da toccare, e quelle in scadenza, che hanno un tempo che
  * corre. In parole, e non con un pallino: un colore solo non dice niente a chi non lo
  * distingue. Gli stessi colori delle righe: il «Finito» e la scadenza di `PantryRow`. */
-function attentionNote(rows: PantryItem[]): ReactNode {
-  const { finished, expiring } = attentionCounts(rows);
-  if (finished === 0 && expiring === 0) return null;
+function attentionNote(rows: PantryItem[], failedIds: ReadonlySet<string>): ReactNode {
+  const { failed, finished, expiring } = attentionCounts(rows, failedIds);
+  if (failed === 0 && finished === 0 && expiring === 0) return null;
+  const parts: ReactNode[] = [];
+  if (failed > 0) parts.push(<span key="failed" className="font-medium text-danger">{failedText(failed)}</span>);
+  if (finished > 0) parts.push(<span key="finished" className="font-medium text-finished">{finishedText(finished)}</span>);
+  if (expiring > 0) parts.push(<span key="expiring" className="font-medium text-expiry">{expiringText(expiring)}</span>);
   return (
     <>
-      {finished > 0 && <span className="font-medium text-finished">{finishedText(finished)}</span>}
-      {finished > 0 && expiring > 0 && " · "}
-      {expiring > 0 && <span className="font-medium text-expiry">{expiringText(expiring)}</span>}
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && " · "}
+          {part}
+        </Fragment>
+      ))}
     </>
   );
 }
@@ -260,6 +269,30 @@ export function PantryScreen() {
     });
   }
 
+  // `afterEntry` di adesso, non di quando il pannello era aperto: un «Riprova» toccato più
+  // tardi deve usare lo stato di quel momento
+  const afterEntryRef = useRef(afterEntry);
+  useEffect(() => {
+    afterEntryRef.current = afterEntry;
+  });
+
+  // Un ingresso fallito a pannello chiuso: la scheda non c'è più, lo dice un avviso. Come
+  // `undoEntry` è una chiamata col client dell'app e non una `useMutation`: l'avviso è
+  // dell'app e si tocca anche altrove
+  function lostEntry(choice: EntryChoice, expiresOn: string | null) {
+    notice({
+      text: `Non sono riuscito a mettere ${entryLabel(choice)} in dispensa.`,
+      action: { label: "Riprova", onClick: () => retryEntry(choice, expiresOn) },
+    });
+  }
+
+  function retryEntry(choice: EntryChoice, expiresOn: string | null) {
+    addPantryItem(entryBody(choice, expiresOn)).then(
+      (created) => afterEntryRef.current(created, entryLabel(choice)),
+      () => lostEntry(choice, expiresOn)
+    );
+  }
+
   // il rientro in lista tocca la lista, non la dispensa: si invalida quella chiave,
   // altrimenti tornando in Lista il numero della scheda d'ingresso resta vecchio
   const restock = useMutation({
@@ -349,6 +382,7 @@ export function PantryScreen() {
             door={entry.door}
             onEntered={afterEntry}
             onClose={closeEntry}
+            onLost={lostEntry}
             undoneItemIds={undoneEntryIds}
           />
         )}
@@ -448,7 +482,7 @@ export function PantryScreen() {
               count={rows.length}
               collapsed={!sections.isOpen(category)}
               onToggle={() => sections.setOpen(category, !sections.isOpen(category))}
-              closedNote={attentionNote(rows)}
+              closedNote={attentionNote(rows, failedIds)}
             >
               <ul>
                 {rows.map((item) => (

@@ -772,6 +772,27 @@ describe("IngredientScreen", () => {
     await waitFor(() => expect(screen.queryByLabelText("Nuovo nome")).toBeNull());
   });
 
+  it("mentre salva il nome resta raggiungibile: `readOnly` e `aria-disabled`, mai `disabled`", async () => {
+    const spy = stubRoutedFetch((path) => base(path) ?? [{}, 404]);
+    // la PATCH resta in sospeso: il salvataggio è in volo finché il test non finisce
+    const answer = spy.getMockImplementation()!;
+    spy.mockImplementation((url, init) =>
+      (init as RequestInit | undefined)?.method === "PATCH" ? new Promise(() => {}) : answer(url, init)
+    );
+    renderAt("/anagrafica/ingrediente/i-pomodori");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Rinomina" }));
+    const campo = screen.getByLabelText("Nuovo nome");
+    await userEvent.clear(campo);
+    await userEvent.type(campo, "Pomodori rossi");
+    await userEvent.click(screen.getByRole("button", { name: "Salva il nome" }));
+
+    await waitFor(() => expect(callsTo(spy, "PATCH", "/ingredients/i-pomodori")).toHaveLength(1));
+    await waitFor(() => expect(campo).toHaveAttribute("aria-disabled", "true"));
+    expect(campo).toHaveAttribute("readonly");
+    expect(campo.hasAttribute("disabled")).toBe(false);
+  });
+
   it("un nome già preso offre «Uniscili», e porta alla fusione con quel vincitore già scelto", async () => {
     const spy = stubRoutedFetch((path, init) => {
       if (init?.method === "PATCH") {
