@@ -277,6 +277,46 @@ describe("PantryScreen", () => {
     expect(bodies[1]).toEqual(bodies[0]);
   });
 
+  it("dal +, «Cambia» mentre entra: la voce entra, il pannello si chiude e l'avviso lo dice", async () => {
+    const created = { ...ITEMS[2], id: "p9" };
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let added = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: unknown, init?: RequestInit) => {
+        const path = String(url);
+        if (init?.method === "POST") {
+          return gate.then(() => {
+            added = true;
+            return new Response(JSON.stringify(created), { status: 201 });
+          });
+        }
+        const body = path.includes("/shopping-list")
+          ? []
+          : path.includes("/ingredients")
+            ? [MELA]
+            : added
+              ? [...ITEMS, created]
+              : ITEMS;
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+      })
+    );
+    renderScreen();
+    await screen.findByText("Total 0%");
+    fireEvent.change(screen.getByLabelText("Cerca o aggiungi in dispensa"), { target: { value: "mel" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aggiungi in dispensa" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Mela" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Metti in dispensa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cambia: Mela" }));
+    release();
+    expect(await screen.findByText("In dispensa: Mela")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Annulla" })).toBeDefined();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Chiudi l'aggiunta" })).toBeNull());
+  });
+
   it("un'aggiunta rifiutata lo dice nella scheda dell'aggiunta, che resta aperta", async () => {
     stubRoutedFetch((path, init) => {
       if (path.includes("/shopping-list")) return [[], 200];

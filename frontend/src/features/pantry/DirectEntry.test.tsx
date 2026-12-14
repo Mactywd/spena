@@ -373,12 +373,18 @@ describe("DirectEntry, un errore a pannello chiuso", () => {
   }
 
   /** Un contenitore che smonta `DirectEntry` quando arriva `onClose`, come la Dispensa. */
-  function Host({ onLost }: { onLost: (...args: unknown[]) => void }) {
+  function Host({
+    onLost,
+    onEntered = vi.fn(),
+  }: {
+    onLost: (...args: unknown[]) => void;
+    onEntered?: (...args: unknown[]) => void;
+  }) {
     const [open, setOpen] = useState(true);
     return open ? (
       <DirectEntry
         door={{ kind: "plus", text: "yog" }}
-        onEntered={vi.fn()}
+        onEntered={onEntered}
         onClose={() => setOpen(false)}
         onLost={onLost}
         undoneItemIds={new Set()}
@@ -458,5 +464,87 @@ describe("DirectEntry, un errore a pannello chiuso", () => {
     settle(500);
     expect(await screen.findByText("Non sono riuscito ad aggiungere la voce in dispensa. Riprova.")).toBeDefined();
     expect(onLost).not.toHaveBeenCalled();
+  });
+
+  describe("la scrittura in volo", () => {
+    function pantryPosts() {
+      return vi
+        .mocked(fetch)
+        .mock.calls.filter(([url, init]) => String(url).endsWith("/pantry") && init?.method === "POST");
+    }
+
+    it("dal +, «Cambia» mentre entra e la scrittura riesce: il pannello si chiude, la voce entra una volta", async () => {
+      const settle = stubPendingPost();
+      const onEntered = vi.fn();
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <Host onLost={vi.fn()} onEntered={onEntered} />
+        </QueryClientProvider>
+      );
+      await userEvent.click(await screen.findByRole("option", { name: "Yogurt greco" }));
+      await userEvent.click(screen.getByRole("button", { name: "Metti in dispensa" }));
+      await userEvent.click(screen.getByRole("button", { name: /^Cambia/ }));
+      settle(201);
+      await vi.waitFor(() => expect(onEntered).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Chiudi l'aggiunta" })).toBeNull());
+    });
+
+    it("dal +, dopo «Cambia» in volo «Metti in dispensa» aspetta la scrittura di prima", async () => {
+      const settle = stubPendingPost();
+      const onLost = vi.fn();
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <Host onLost={onLost} />
+        </QueryClientProvider>
+      );
+      await userEvent.click(await screen.findByRole("option", { name: "Yogurt greco" }));
+      await userEvent.click(screen.getByRole("button", { name: "Metti in dispensa" }));
+      await userEvent.click(screen.getByRole("button", { name: /^Cambia/ }));
+      await userEvent.click(await screen.findByRole("option", { name: "Yogurt greco" }));
+      const metti = screen.getByRole("button", { name: "Metti in dispensa" });
+      expect(metti).toHaveAttribute("aria-disabled", "true");
+      await userEvent.click(metti);
+      expect(pantryPosts()).toHaveLength(1);
+      settle(500);
+      await vi.waitFor(() => expect(onLost).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() =>
+        expect(screen.getByRole("button", { name: "Metti in dispensa" })).not.toHaveAttribute("aria-disabled")
+      );
+    });
+
+    it("nella serie, «Annulla» mentre entra e la scrittura riesce: rilette, la scheda dice «L'hai appena messo»", async () => {
+      const settle = stubPendingPost();
+      const onEntered = vi.fn();
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <DirectEntry door={{ kind: "scan" }} onEntered={onEntered} onClose={vi.fn()} onLost={vi.fn()} undoneItemIds={new Set()} />
+        </QueryClientProvider>
+      );
+      await readCode("52010");
+      await userEvent.click(await screen.findByRole("button", { name: "Metti in dispensa" }));
+      await userEvent.click(screen.getByRole("button", { name: "Annulla" }));
+      expect(screen.getByLabelText("Codice a barre")).toBeDefined();
+      settle(201);
+      await vi.waitFor(() => expect(onEntered).toHaveBeenCalledTimes(1));
+      await readCode("52010");
+      expect(
+        await screen.findByText("L'hai appena messo in dispensa: se è un'altra confezione, mettila pure.")
+      ).toBeDefined();
+    });
+
+    it("dal + sfuso, «Codice a barre» mentre entra e la scrittura fallisce: lo passa a chi ospita", async () => {
+      const settle = stubPendingPost();
+      const onLost = vi.fn();
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <Host onLost={onLost} />
+        </QueryClientProvider>
+      );
+      await userEvent.click(await screen.findByRole("option", { name: "Yogurt greco" }));
+      await userEvent.click(screen.getByRole("button", { name: "Metti in dispensa" }));
+      await userEvent.click(screen.getByRole("button", { name: "Codice a barre per Yogurt greco" }));
+      settle(500);
+      await vi.waitFor(() => expect(onLost).toHaveBeenCalledTimes(1));
+    });
   });
 });

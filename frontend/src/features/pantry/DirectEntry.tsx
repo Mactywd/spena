@@ -72,12 +72,17 @@ export function DirectEntry({
 
   // vero finché il pannello è a video: l'`onError` qui sotto arriva anche dopo, a
   // componente smontato, e allora la scheda che direbbe l'errore non c'è più. Non c'è
-  // più nemmeno se la scheda è stata azzerata da «Annulla» o «Cambia»: `reset` stacca
-  // l'osservatore, e `isError` non le arriva. `watched` è la scrittura che la scheda in
-  // vista sta guardando (0 = nessuna)
+  // più nemmeno se la scheda è stata azzerata da «Annulla», «Cambia», «Codice a barre» o
+  // «Cerca a catalogo»: `reset` stacca l'osservatore, e `isError` non le arriva.
+  // `watched` è la scrittura che la scheda in vista sta guardando (0 = nessuna)
   const tickets = useRef(0);
   const watched = useRef(0);
   const shown = useRef(false);
+  // una scrittura in volo, anche se nessuna scheda la guarda più: la scheda nuova aspetta
+  // che finisca (`inFlight`, il suo `busy`), e la guardia di `submit` legge il ref, che due
+  // tocchi nello stesso giro vedono già acceso
+  const [inFlight, setInFlight] = useState(false);
+  const flying = useRef(false);
   useEffect(() => {
     shown.current = true;
     return () => {
@@ -95,11 +100,29 @@ export function DirectEntry({
       ticket: number;
     }) =>
       addPantryItem(entryBody(choice, expiresOn)),
-    // nelle opzioni e non in `mutate`: la voce è in dispensa anche se il pannello si è
+    // Il seguito sta tutto qui, nelle opzioni, e non nella `mutate`: `reset()` («Cambia»,
+    // «Annulla» in serie, il codice e il catalogo della scheda sfusa) stacca i callback
+    // della `mutate`, non questi. Senza, una voce entrata a scheda cambiata lasciava il
+    // pannello aperto dal + (e si poteva mettere due volte), e in serie la nota
+    // «L'hai appena messo» non scattava. La voce è in dispensa anche se il pannello si è
     // chiuso nel frattempo, e la Dispensa deve saperlo (la riga, l'avviso con «Annulla»)
-    onSuccess: (created, { choice }) => onEntered(created, entryLabel(choice)),
+    onSuccess: (created, { choice, ticket }) => {
+      onEntered(created, entryLabel(choice));
+      if (!shown.current) return;
+      if (door.kind === "plus") {
+        onClose();
+        return;
+      }
+      setLastEntered({ itemId: created.id, productId: choice.product?.id ?? null });
+      // dopo «Annulla» o «Cambia» lo scanner è già a video
+      if (watched.current === ticket) scanAgain();
+    },
     onError: (_error, { choice, expiresOn, ticket }) => {
       if (!shown.current || watched.current !== ticket) onLost(choice, expiresOn);
+    },
+    onSettled: () => {
+      flying.current = false;
+      setInFlight(false);
     },
   });
 
@@ -149,22 +172,12 @@ export function DirectEntry({
 
   function submit(choice: EntryChoice) {
     // la guardia al posto di `disabled`: il pulsante resta dov'è il fuoco
-    if (add.isPending) return;
+    if (flying.current) return;
+    flying.current = true;
+    setInFlight(true);
     const ticket = ++tickets.current;
     watched.current = ticket;
-    add.mutate(
-      { choice, expiresOn: expiry || null, ticket },
-      {
-        onSuccess: (created) => {
-          if (door.kind === "plus") {
-            onClose();
-            return;
-          }
-          setLastEntered({ itemId: created.id, productId: choice.product?.id ?? null });
-          scanAgain();
-        },
-      }
-    );
+    add.mutate({ choice, expiresOn: expiry || null, ticket });
   }
 
   let body: ReactNode;
@@ -219,17 +232,23 @@ export function DirectEntry({
         choice={choice}
         expiry={expiry}
         onExpiry={setExpiry}
-        busy={add.isPending}
+        busy={inFlight}
         failed={add.isError}
         justEntered={justEntered}
         onCode={
           loosePlus
-            ? () => setStage({ kind: "resolve", start: "scanner", base: choice, serial: next() })
+            ? () => {
+                releaseWrite();
+                setStage({ kind: "resolve", start: "scanner", base: choice, serial: next() });
+              }
             : undefined
         }
         onCatalog={
           loosePlus
-            ? () => setStage({ kind: "resolve", start: "catalog", base: choice, serial: next() })
+            ? () => {
+                releaseWrite();
+                setStage({ kind: "resolve", start: "catalog", base: choice, serial: next() });
+              }
             : undefined
         }
         onChange={() => change(choice)}
