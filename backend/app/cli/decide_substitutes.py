@@ -3,6 +3,7 @@
     python -m app.cli.decide_substitutes --dry-run
     python -m app.cli.decide_substitutes --limit 20
     python -m app.cli.decide_substitutes
+    python -m app.cli.decide_substitutes --solo-pulizia
 
 Una «voce» è un ingrediente in un contesto (dolce o salato) in cui compare in una
 ricetta. Il comando chiede all'AI le voci che non hanno una risposta, dalla più usata,
@@ -15,6 +16,11 @@ prima volta che qualcuno tocca «Sostituisci» su quell'ingrediente.
 e — dopo un primo lancio vero — quanto costerebbe, con la media di quel che è stato
 pagato. `--limit N` chiede al più N voci: la prima volta `--limit 20`, per guardare le
 risposte (una riga stampata per voce) e il costo prima del resto.
+
+Un lancio vero comincia togliendo le voci rimaste a ingredienti già non alimentari (un
+non alimentare non ha sostituti): lo fa prima di tutto, anche senza chiave, e le committa;
+il `--dry-run` le conta. `--solo-pulizia` fa solo questo e non apre il client dell'AI: è il
+lancio che serve in produzione, senza spesa.
 """
 
 import asyncio
@@ -22,24 +28,34 @@ import sys
 
 from app.core.db import SessionLocal
 from app.domain.substitutions import SubstitutionContext
-from app.repositories.substitutions import pending_voices
+from app.repositories.substitutions import (
+    drop_non_food_substitutions,
+    non_food_substitutions,
+    pending_voices,
+)
 from app.services.substitutions import decide_substitutions, measured_cost
 
 FLAG_DRY_RUN = "--dry-run"
 FLAG_LIMIT = "--limit"
+FLAG_ONLY_CLEANUP = "--solo-pulizia"
 # quante voci elenca il `--dry-run`: il resto si conta
 SHOWN = 20
 
 
-def parse(argv: list[str]) -> tuple[bool, int | None] | str:
-    """`(dry_run, limit)`, o il messaggio d'errore da stampare."""
+def parse(argv: list[str]) -> tuple[bool, int | None, bool] | str:
+    """`(dry_run, limit, only_cleanup)`, o il messaggio d'errore da stampare."""
     dry_run = False
+    only_cleanup = False
     limit: int | None = None
     position = 0
     while position < len(argv):
         arg = argv[position]
         if arg == FLAG_DRY_RUN:
             dry_run = True
+            position += 1
+            continue
+        if arg == FLAG_ONLY_CLEANUP:
+            only_cleanup = True
             position += 1
             continue
         if arg == FLAG_LIMIT:
@@ -50,7 +66,9 @@ def parse(argv: list[str]) -> tuple[bool, int | None] | str:
             position += 2
             continue
         return f"argomento sconosciuto: {arg}"
-    return dry_run, limit
+    if only_cleanup and limit is not None:
+        return f"{FLAG_ONLY_CLEANUP} non chiede niente all'AI: non va con {FLAG_LIMIT}"
+    return dry_run, limit, only_cleanup
 
 
 def _voices(count: int) -> str:
@@ -72,6 +90,14 @@ def _pending_line(count: int) -> str:
 
 
 async def _dry_run(session, limit: int | None) -> None:
+    leftover = await non_food_substitutions(session)
+    if leftover:
+        subject = (
+            "1 voce dei sostituti di un ingrediente non alimentare"
+            if leftover == 1
+            else f"{leftover} voci dei sostituti di ingredienti non alimentari"
+        )
+        print(f"{subject}: le toglie il prossimo lancio (anche {FLAG_ONLY_CLEANUP}, senza l'AI).")
     voices = await pending_voices(session)
     if not voices:
         print("nessuna voce in attesa.")
@@ -104,11 +130,23 @@ async def main(argv: list[str]) -> int:
     if isinstance(parsed, str):
         print(parsed)
         return 2
-    dry_run, limit = parsed
+    dry_run, limit, only_cleanup = parsed
 
     async with SessionLocal() as session:
         if dry_run:
             await _dry_run(session, limit)
+            return 0
+        # Prima di tutto, anche prima del controllo della chiave: non costa niente e non
+        # ha bisogno dell'AI.
+        dropped = await drop_non_food_substitutions(session)
+        await session.commit()
+        if dropped == 1:
+            print("Tolta 1 voce dei sostituti di un ingrediente non alimentare.")
+        elif dropped:
+            print(f"Tolte {dropped} voci dei sostituti di ingredienti non alimentari.")
+        elif only_cleanup:
+            print("Nessuna voce dei sostituti di ingredienti non alimentari.")
+        if only_cleanup:
             return 0
         # Si stampa, non si logga: `app/` non configura nessun logging, e sotto `python -m`
         # una riga a `logger.info` non esce da nessuna parte (la scelta di `decide_units`).
