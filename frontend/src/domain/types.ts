@@ -411,6 +411,8 @@ export interface IngredientUsage {
   recipes: number;
   pantry: number;
   shopping: number;
+  /** Le voci dei sostituti che il passaggio a non alimentare toglierebbe (il server le conta). */
+  substitute_voices: number;
 }
 
 export interface IngredientDetail extends Ingredient {

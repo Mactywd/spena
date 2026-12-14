@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { buttonClasses } from "../../components/ui/buttonClasses";
 import { CategorySelect } from "../../components/CategorySelect";
+import { NON_FOOD_CATEGORIES } from "../../domain/categories";
 import type { IngredientDetail } from "../../domain/types";
 import { patchIngredient, refreshAfterCorrection, registryRefusal } from "./api";
 import { queuePath } from "./origin";
@@ -31,6 +32,11 @@ export function CategoryForm({
     },
   });
   const refusal = registryRefusal(save.error);
+  const voices = ingredient.usage.substitute_voices;
+  const losesSubstitutes =
+    ingredient.kind === "food" &&
+    (NON_FOOD_CATEGORIES as readonly string[]).includes(category) &&
+    voices > 0;
 
   return (
     <Card as="section" className="mt-2 flex flex-col gap-3">
@@ -39,6 +45,17 @@ export function CategoryForm({
       <CategorySelect value={category} onChange={setCategory} disabled={save.isPending} />
       {/* in colonna, come nella rinomina: il perché sta attaccato a «Salva il reparto» */}
       <div className="flex flex-col items-start gap-2">
+        {/* Decisione di Mattia, 2026-12-14: il passaggio a non alimentare toglie da sé le
+            voci dei sostituti, senza un passo di conferma in più. La frase sta dove si
+            tocca «Salva il reparto» e «Lascia com'è» annulla. Il numero lo dà il server
+            (`usage.substitute_voices`, contato come la cancellazione): qui non si conta. */}
+        {losesSubstitutes && (
+          <p className="text-sm text-ink-soft">
+            {voices === 1
+              ? "Salvando, si toglie anche la sua voce dei sostituti: un non alimentare non ne ha."
+              : `Salvando, si tolgono anche le sue ${voices} voci dei sostituti: un non alimentare non ne ha.`}
+          </p>
+        )}
         <Button
           variant="primary"
           busy={save.isPending}

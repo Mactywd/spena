@@ -16,13 +16,13 @@ const POMODORI: IngredientDetail = {
     { id: "a-pomodorini", alias: "pomodorini", source: "manual", decided_in_queue: false, term_id: null },
   ],
   products: [{ id: "p-cirio", name: "Pelati Cirio", brand: "Cirio", barcode: "8004567890120" }],
-  usage: { recipes: 42, pantry: 1, shopping: 1 },
+  usage: { recipes: 42, pantry: 1, shopping: 1, substitute_voices: 0 },
 };
 const POMODORO: Ingredient = {
   id: "i-pomodoro", name: "pomodoro", display_name: "Pomodoro", category: "verdura", kind: "food", matched_alias: null,
 };
 const POMODORO_SCHEDA: IngredientDetail = {
-  ...POMODORO, emoji: null, aliases: [], products: [], usage: { recipes: 3, pantry: 1, shopping: 0 },
+  ...POMODORO, emoji: null, aliases: [], products: [], usage: { recipes: 3, pantry: 1, shopping: 0, substitute_voices: 0 },
 };
 const DETERSIVO: Ingredient = {
   id: "i-detersivo", name: "detersivo", display_name: "Detersivo", category: "casa", kind: "non_food", matched_alias: null,
@@ -255,6 +255,66 @@ describe("IngredientScreen", () => {
     const [, init] = callsTo(spy, "PATCH", "/ingredients/i-pomodori")[0];
     expect(JSON.parse(String((init as RequestInit).body))).toEqual({ category: "legumi" });
     await waitFor(() => expect(screen.queryByLabelText("Reparto")).toBeNull());
+  });
+
+  describe("«Cambia reparto» e le voci dei sostituti", () => {
+    const SENTENCE_2 = "Salvando, si tolgono anche le sue 2 voci dei sostituti: un non alimentare non ne ha.";
+    const SENTENCE_1 = "Salvando, si toglie anche la sua voce dei sostituti: un non alimentare non ne ha.";
+
+    function withVoices(voices: number, extra: Partial<IngredientDetail> = {}) {
+      return stubRoutedFetch((path, init) => {
+        if (init?.method === "PATCH") return [{ ...POMODORI, category: "casa" }, 200];
+        if (path.endsWith("/ingredients/i-pomodori"))
+          return [{ ...POMODORI, ...extra, usage: { ...POMODORI.usage, substitute_voices: voices } }, 200];
+        return base(path) ?? [{}, 404];
+      });
+    }
+
+    it("diventando non alimentare dice che perde i sostituti", async () => {
+      withVoices(2);
+      renderAt("/anagrafica/ingrediente/i-pomodori");
+      await userEvent.click(await screen.findByRole("button", { name: "Cambia reparto" }));
+      expect(screen.queryByText(SENTENCE_2)).toBeNull();
+      await userEvent.selectOptions(screen.getByLabelText("Reparto"), "casa");
+      expect(screen.getByText(SENTENCE_2)).toBeInTheDocument();
+      await userEvent.selectOptions(screen.getByLabelText("Reparto"), "legumi");
+      expect(screen.queryByText(SENTENCE_2)).toBeNull();
+    });
+
+    it("con una voce sola la frase è al singolare", async () => {
+      withVoices(1);
+      renderAt("/anagrafica/ingrediente/i-pomodori");
+      await userEvent.click(await screen.findByRole("button", { name: "Cambia reparto" }));
+      await userEvent.selectOptions(screen.getByLabelText("Reparto"), "igiene");
+      expect(screen.getByText(SENTENCE_1)).toBeInTheDocument();
+    });
+
+    it("senza voci, nessuna frase", async () => {
+      withVoices(0);
+      renderAt("/anagrafica/ingrediente/i-pomodori");
+      await userEvent.click(await screen.findByRole("button", { name: "Cambia reparto" }));
+      await userEvent.selectOptions(screen.getByLabelText("Reparto"), "casa");
+      expect(screen.queryByText(/voc[ei] dei sostituti/)).toBeNull();
+    });
+
+    it("un ingrediente già non alimentare non ha la frase", async () => {
+      withVoices(2, { kind: "non_food", category: "casa" });
+      renderAt("/anagrafica/ingrediente/i-pomodori");
+      await userEvent.click(await screen.findByRole("button", { name: "Cambia reparto" }));
+      await userEvent.selectOptions(screen.getByLabelText("Reparto"), "igiene");
+      expect(screen.queryByText(/voc[ei] dei sostituti/)).toBeNull();
+    });
+
+    it("la frase non cambia la richiesta: il PATCH è quello di sempre", async () => {
+      const spy = withVoices(2);
+      renderAt("/anagrafica/ingrediente/i-pomodori");
+      await userEvent.click(await screen.findByRole("button", { name: "Cambia reparto" }));
+      await userEvent.selectOptions(screen.getByLabelText("Reparto"), "casa");
+      await userEvent.click(screen.getByRole("button", { name: "Salva il reparto" }));
+      await waitFor(() => expect(callsTo(spy, "PATCH", "/ingredients/i-pomodori")).toHaveLength(1));
+      const [, init] = callsTo(spy, "PATCH", "/ingredients/i-pomodori")[0];
+      expect(JSON.parse(String((init as RequestInit).body))).toEqual({ category: "casa" });
+    });
   });
 
   it("il rifiuto per le ricette le elenca, ciascuna col suo link", async () => {
@@ -722,7 +782,7 @@ describe("IngredientScreen", () => {
   it("avvisa dei tempi lunghi sopra 1.000 ricette, prima ancora che l'anteprima risponda", async () => {
     stubRoutedFetch((path) => {
       if (path.endsWith("/ingredients/i-pomodori")) {
-        return [{ ...POMODORI, usage: { recipes: 1001, pantry: 1, shopping: 1 } }, 200];
+        return [{ ...POMODORI, usage: { recipes: 1001, pantry: 1, shopping: 1, substitute_voices: 0 } }, 200];
       }
       if (path.endsWith("/ingredients/i-pomodori/merge")) return [ANTEPRIMA, 200];
       return base(path) ?? [{}, 404];
@@ -1060,7 +1120,7 @@ describe("IngredientScreen — Sostituti (R5)", () => {
   it("un non alimentare non ha la sezione", async () => {
     stubRoutedFetch((path) =>
       path.endsWith("/ingredients/i-detersivo")
-        ? [{ ...DETERSIVO, aliases: [], products: [], usage: { recipes: 0, pantry: 0, shopping: 0 } }, 200]
+        ? [{ ...DETERSIVO, aliases: [], products: [], usage: { recipes: 0, pantry: 0, shopping: 0, substitute_voices: 0 } }, 200]
         : [{}, 404]
     );
     renderAt("/anagrafica/ingrediente/i-detersivo");
