@@ -350,8 +350,11 @@ def test_la_prova_chiude_il_flusso_prima_di_uscire(monkeypatch, caplog):
 
 async def test_chi_smette_di_leggere_chiude_subito_la_query_dell_sdk(monkeypatch):
     """Il giro esce dal flusso al primo `TurnFinished` (o al tempo massimo) e chiude il
-    nostro generatore: la `query()` dell'SDK, e con lei il processo del CLI, si chiude
-    subito, nel task del giro, non quando passa il garbage collector."""
+    nostro generatore, e con lui, grazie ad `aclosing`, la `query()`: qui, dove la `query`
+    finta è un generatore solo, si chiude subito, nel task del giro. Nell'SDK vero la
+    `query()` è il primo di tre generatori, e gli altri due, col processo del CLI, li
+    chiude il finalizzatore di asyncio in un task suo (vedi
+    `test_la_prova_chiude_il_flusso_prima_di_uscire`)."""
     closed: list[bool] = []
 
     async def fake(*, prompt, options):
