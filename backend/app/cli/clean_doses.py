@@ -2,6 +2,10 @@
 
     python -m app.cli.clean_doses --dry-run
     python -m app.cli.clean_doses
+    python -m app.cli.clean_doses --anche-inattive
+
+Il terzo toglie anche le unità che non avevano righe già prima della pulizia (di solito
+restano e si elencano), tranne quelle che un'unità che resta ha per canonica.
 
 Il primo fa tutto il lavoro e alla fine annulla la transazione: i numeri che stampa sono
 quelli della scrittura vera, e un errore della scrittura vera esce già lì. Il secondo
@@ -115,7 +119,8 @@ class Cleaned:
     removed_units: list[str] = field(default_factory=list)
     # senza righe dopo la pulizia, ma canoniche di un'unità che resta (FK RESTRICT)
     kept_units: list[str] = field(default_factory=list)
-    # già senza righe prima: non è la pulizia ad averle lasciate sole, e non si toccano
+    # già senza righe prima: non è la pulizia ad averle lasciate sole; si toccano solo con
+    # `--anche-inattive` (e allora `idle_removed`, e quelle tolte stanno in `idle_units`)
     idle_units: list[str] = field(default_factory=list)
     sample: list[Sample] = field(default_factory=list)
     # le righe con un valore o un'unità diversi da prima, comprese quelle che passano da
@@ -128,13 +133,14 @@ class Cleaned:
     weights_dropped: list[WeightNote] = field(default_factory=list)
     # i pesi a mano di una coppia senza più righe: restano
     weights_kept: list[WeightNote] = field(default_factory=list)
+    idle_removed: bool = False
 
     @property
     def cleaned(self) -> int:
         return sum(self.shapes.values())
 
 
-async def clean_doses(session: AsyncSession) -> Cleaned:
+async def clean_doses(session: AsyncSession, *, include_idle: bool = False) -> Cleaned:
     """Pulisce, rilegge e toglie le unità orfane. Non fa commit: decide chi chiama."""
     outcome = Cleaned()
     rows = (
@@ -220,7 +226,7 @@ async def clean_doses(session: AsyncSession) -> Cleaned:
 
     if writes:
         await session.execute(_WRITE_LINE, writes)
-    await _drop_orphaned_units(session, used_before, outcome)
+    await _drop_orphaned_units(session, used_before, outcome, include_idle=include_idle)
     forgotten = await forget_emptied_ai_weights(session, pairs_before)
     outcome.weights_dropped = forgotten.dropped
     outcome.weights_kept = forgotten.kept
@@ -241,7 +247,11 @@ def _reading(value: Decimal | None, key: str | None) -> str:
 
 
 async def _drop_orphaned_units(
-    session: AsyncSession, used_before: set[uuid.UUID], outcome: Cleaned
+    session: AsyncSession,
+    used_before: set[uuid.UUID],
+    outcome: Cleaned,
+    *,
+    include_idle: bool = False,
 ) -> None:
     """Toglie le unità che la pulizia ha lasciato senza righe: le parole che stavano
     davanti alla dose («mesi», «da», «per»), finite nel registro come unità."""
@@ -258,7 +268,10 @@ async def _drop_orphaned_units(
         await session.execute(select(_UNITS.c.id, _UNITS.c.key, _UNITS.c.canonical_id))
     ).all()
     keys = {unit.id: unit.key for unit in registry}
-    orphaned = used_before - used_after
+    idle = {
+        unit.id for unit in registry if unit.id not in used_before and unit.id not in used_after
+    }
+    orphaned = (used_before - used_after) | (idle if include_idle else set())
     deletable = set(orphaned)
     # Un'unità che resta e punta a una di queste la tiene in vita: la FK è RESTRICT. E
     # tenerla può tenerne un'altra, se a sua volta ci punta: si ripete finché niente cambia.
@@ -282,10 +295,10 @@ async def _drop_orphaned_units(
         await session.execute(delete(_UNITS).where(_UNITS.c.id.in_(deletable)))
     outcome.removed_units = sorted(keys[unit_id] for unit_id in deletable)
     outcome.kept_units = sorted(keys[unit_id] for unit_id in orphaned - deletable)
+    outcome.idle_removed = include_idle
+    # con il flag, quelle già senza righe che se ne sono andate davvero
     outcome.idle_units = sorted(
-        unit.key
-        for unit in registry
-        if unit.id not in used_before and unit.id not in used_after
+        keys[unit_id] for unit_id in (idle & deletable if include_idle else idle)
     )
 
 
@@ -333,7 +346,8 @@ def report(outcome: Cleaned) -> str:
     lines.append(
         f"Unità senza righe tenute, perché canoniche di un'altra: {_names(outcome.kept_units)}."
     )
-    lines.append(f"Unità già senza righe prima, lasciate: {_names(outcome.idle_units)}.")
+    idle_word = "tolte" if outcome.idle_removed else "lasciate"
+    lines.append(f"Unità già senza righe prima, {idle_word}: {_names(outcome.idle_units)}.")
     lines.append(f"Pesi tolti con le unità: {_weights(outcome.weights_with_units, who=True)}.")
     lines.append(
         "Pesi dell'AI tolti, la loro coppia non ha più righe: "
@@ -361,9 +375,14 @@ async def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dry-run", action="store_true", help="fa tutto, stampa i numeri e non salva niente"
     )
+    parser.add_argument(
+        "--anche-inattive",
+        action="store_true",
+        help="toglie anche le unità che non avevano righe già prima",
+    )
     arguments = parser.parse_args(argv)
     async with SessionLocal() as session:
-        outcome = await clean_doses(session)
+        outcome = await clean_doses(session, include_idle=arguments.anche_inattive)
         print(report(outcome))
         if arguments.dry_run:
             await session.rollback()

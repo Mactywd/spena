@@ -472,3 +472,86 @@ def test_un_argomento_sconosciuto_esce_senza_toccare_niente():
     with pytest.raises(SystemExit) as uscita:
         asyncio.run(main(["--conferma"]))
     assert uscita.value.code == 2
+
+
+@pytest_asyncio.fixture
+async def inattive(db_session):
+    """Tre unità senza righe: una sola, una canonica di un'unità che resta, una che punta
+    a una canonica con righe."""
+    ing = {}
+    for nome in ["pasta", "caramelle", "te", "fagioli"]:
+        ing[nome] = await create_ingredient(
+            db_session, name=nome, display_name=nome.capitalize(),
+            category=IngredientCategory.CEREALI,
+        )
+    await create_recipe(
+        db_session,
+        title="Dispensa", description=None, instructions="i", servings=2,
+        source="dataset", source_ref=None,
+        ingredients=[
+            (ing["pasta"].id, "primary", "2 scatole", None),
+            (ing["te"].id, "primary", "1 tazzina", None),
+            (ing["fagioli"].id, "primary", "100 g", None),
+        ],
+        embedding=None,
+    )
+    manciata = await ensure_unit(db_session, "manciata")
+    scatola = await ensure_unit(db_session, "scatola")
+    tazzine = await ensure_unit(db_session, "tazzine")
+    (await _unita(db_session, "scatole")).canonical_id = scatola.id
+    tazzine.canonical_id = (await _unita(db_session, "tazzina")).id
+    await apply_ai_grams(db_session, ing["caramelle"].id, manciata.id, Decimal("30"))
+    await db_session.flush()
+
+
+async def _chiavi(db_session) -> set[str]:
+    return set((await db_session.execute(select(Unit.key))).scalars())
+
+
+async def test_le_inattive_se_ne_vanno_con_il_flag(db_session, inattive):
+    esito = await clean_doses(db_session, include_idle=True)
+
+    chiavi = await _chiavi(db_session)
+    assert not {"manciata", "tazzine"} & chiavi
+    assert {"scatola", "scatole", "tazzina"} <= chiavi
+    assert esito.kept_units == ["scatola"]
+    assert esito.weights_with_units == [WeightNote("caramelle", "manciata", Decimal("30"), "ai")]
+    assert esito.idle_removed
+    assert "Unità già senza righe prima, tolte: manciata, tazzine." in report(esito)
+
+
+async def test_senza_il_flag_le_inattive_restano(db_session, inattive):
+    esito = await clean_doses(db_session)
+
+    assert {"manciata", "scatola", "tazzine"} <= await _chiavi(db_session)
+    assert not esito.idle_removed
+    assert {"manciata", "scatola", "tazzine"} <= set(esito.idle_units)
+    assert "Unità già senza righe prima, lasciate: " in report(esito)
+    assert "manciata" in report(esito).split("lasciate: ")[1].splitlines()[0]
+
+
+def test_il_flag_si_legge_da_riga_di_comando(monkeypatch):
+    """`--anche-inattive` è un flag vero; un refuso esce con 2 prima di toccare niente."""
+    visto = {}
+
+    class _Sessione:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def rollback(self):
+            pass
+
+    async def _finto(sessione, *, include_idle=False):
+        visto["include_idle"] = include_idle
+        return Cleaned()
+
+    monkeypatch.setattr("app.cli.clean_doses.SessionLocal", lambda: _Sessione())
+    monkeypatch.setattr("app.cli.clean_doses.clean_doses", _finto)
+    assert asyncio.run(main(["--dry-run", "--anche-inattive"])) == 0
+    assert visto == {"include_idle": True}
+    with pytest.raises(SystemExit) as uscita:
+        asyncio.run(main(["--anche-inativve"]))
+    assert uscita.value.code == 2
