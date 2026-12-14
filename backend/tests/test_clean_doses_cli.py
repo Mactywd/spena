@@ -518,6 +518,11 @@ async def test_le_inattive_se_ne_vanno_con_il_flag(db_session, inattive):
     assert esito.weights_with_units == [WeightNote("caramelle", "manciata", Decimal("30"), "ai")]
     assert esito.idle_removed
     assert "Unità già senza righe prima, tolte: manciata, tazzine." in report(esito)
+    assert not {"manciata", "tazzine"} & set(esito.removed_units)
+    riga_tolte = next(
+        riga for riga in report(esito).splitlines() if riga.startswith("Unità tolte, nessuna")
+    )
+    assert "manciata" not in riga_tolte and "tazzine" not in riga_tolte
 
 
 async def test_senza_il_flag_le_inattive_restano(db_session, inattive):

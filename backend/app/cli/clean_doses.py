@@ -293,7 +293,8 @@ async def _drop_orphaned_units(
             update(_UNITS).where(_UNITS.c.id.in_(deletable)).values(canonical_id=None)
         )
         await session.execute(delete(_UNITS).where(_UNITS.c.id.in_(deletable)))
-    outcome.removed_units = sorted(keys[unit_id] for unit_id in deletable)
+    # le inattive tolte stanno solo nella loro riga del resoconto
+    outcome.removed_units = sorted(keys[unit_id] for unit_id in deletable - idle)
     outcome.kept_units = sorted(keys[unit_id] for unit_id in orphaned - deletable)
     outcome.idle_removed = include_idle
     # con il flag, quelle già senza righe che se ne sono andate davvero
