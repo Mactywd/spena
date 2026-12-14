@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 import pytest
@@ -20,6 +21,7 @@ from app.services.meal_recipes import (
     MealRecipeDraft,
     STALE_WRITE_MESSAGE,
     RecipeWriteRefused,
+    WriteRefusalCode,
     change_is_undoable,
     meal_snapshot,
     undo_recipe_change,
@@ -727,3 +729,50 @@ async def test_una_scheda_chiusa_non_tiene_l_ingrediente(db_session, voci, meal,
     await db_session.flush()
     await undo_recipe_change(db_session, second)
     assert not await _exists(db_session, novelli_id)
+
+
+@pytest.mark.parametrize(
+    "caso",
+    ["non_food", "repeated", "ingredient_missing", "stale", "create_only", "meal_gone"],
+)
+async def test_ogni_rifiuto_ha_il_suo_codice(db_session, voci, meal, monkeypatch, caso):
+    """Chi traduce il rifiuto per il modulo guarda il codice, mai la frase per Claude."""
+    kwargs: dict = {}
+    if caso == "non_food":
+        bozza, frase, subject = draft(line(voci["detersivo"])), None, "Detersivo"
+    elif caso == "repeated":
+        bozza = draft(line(voci["uova"]), line(voci["uova"]))
+        frase, subject = "Due righe puntano allo stesso ingrediente, Uova: tienine una.", "Uova"
+    elif caso == "ingredient_missing":
+        missing = uuid.uuid4()
+        bozza = draft(DraftLine(missing, None, None, "primary", None, None))
+        frase = f"L'ingrediente {missing} non esiste: cercalo di nuovo con search_ingredients."
+        subject = None
+    elif caso == "stale":
+        await write_meal_recipe(db_session, meal, draft(line(voci["uova"])))
+        sbagliata = await meal_snapshot(db_session, meal)
+        sbagliata = replace(sbagliata, dish="Un altro piatto")
+        bozza, frase, subject = draft(line(voci["spinaci"])), STALE_WRITE_MESSAGE, None
+        kwargs["expected"] = sbagliata
+    elif caso == "create_only":
+        await write_meal_recipe(db_session, meal, draft(line(voci["uova"])))
+        bozza, frase, subject = draft(line(voci["spinaci"])), CREATE_ONLY_MESSAGE, None
+        kwargs["allowed_recipe_ids"] = frozenset({None})
+    else:
+
+        async def sparito(session, meal_id):
+            return None
+
+        monkeypatch.setattr("app.services.meal_recipes.lock_meal", sparito)
+        bozza, frase, subject = draft(line(voci["uova"])), MEAL_GONE_MESSAGE, None
+
+    with pytest.raises(RecipeWriteRefused) as caught:
+        await write_meal_recipe(db_session, meal, bozza, **kwargs)
+
+    assert caught.value.code == WriteRefusalCode(caso)
+    assert caught.value.subject == subject
+    if frase is None:
+        assert "Detersivo" in caught.value.message
+        assert "non è un alimento" in caught.value.message
+    else:
+        assert caught.value.message == frase

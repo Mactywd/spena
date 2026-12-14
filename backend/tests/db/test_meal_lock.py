@@ -613,6 +613,39 @@ async def test_il_put_aspetta_la_chat_e_poi_dice_che_e_cambiata(maker, dati, mon
         assert await _orfane(check) == 0
 
 
+async def test_il_put_mentre_si_elimina_il_pasto_e_recipe_archived(maker, dati, monkeypatch):
+    """Il modulo aperto prima: A elimina il pasto (e con lui la ricetta fuori dal ricettario)
+    col pasto bloccato, il `PUT` aspetta, e dopo il `commit` risponde 409 `recipe_archived`,
+    che il modulo riconosce. Niente si scrive, e nessuna ricetta resta orfana."""
+    from app.api.recipes import RECIPE_ARCHIVED
+
+    meal_id, uova_id = dati
+    recipe_id = await _ricetta_del_pasto(maker, meal_id, uova_id, in_book=False)
+
+    async with _client(maker, monkeypatch) as c, maker() as a:
+        aperta = (await c.get(f"/api/v1/recipes/{recipe_id}")).json()
+        meal_a = await lock_meal(a, meal_id)
+        assert meal_a is not None
+        await delete_meal(a, meal_a)
+        put = asyncio.create_task(
+            c.put(
+                f"/api/v1/recipes/{recipe_id}",
+                json=_corpo_put(aperta, "Frittata mia", expected_version=aperta["version"]),
+            )
+        )
+        await _aspetta(put)
+        await a.commit()
+        r = await asyncio.wait_for(put, 5)
+
+    assert r.status_code == 409, r.text
+    assert r.json() == {"code": "recipe_archived", "detail": RECIPE_ARCHIVED}
+    async with maker() as check:
+        recipe = await check.get(Recipe, recipe_id)
+        assert recipe.archived_at is not None
+        assert recipe.title == aperta["title"]
+        assert await _orfane(check) == 0
+
+
 async def test_la_chat_aspetta_il_put_e_poi_si_ferma(maker, dati, monkeypatch):
     """Review Focus 3, il `PUT` prima: tiene il pasto (fermo appena prima del `commit`), la
     chat con l'istantanea di prima aspetta, e dopo il `commit` si ferma con

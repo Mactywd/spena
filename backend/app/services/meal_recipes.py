@@ -88,12 +88,29 @@ class MealRecipeDraft:
     sides: str | None | Unset = UNSET  # UNSET = non cambiare; None = togli
 
 
-class RecipeWriteRefused(Exception):
-    """Una ricetta che non si scrive. `message` è la frase per Claude (o per il chiamante)."""
+class WriteRefusalCode(StrEnum):
+    STALE = "stale"
+    INVALID = "invalid"
+    UNKNOWN_NAME = "unknown_name"
+    LINE_WITHOUT_INGREDIENT = "line_without_ingredient"
+    INGREDIENT_MISSING = "ingredient_missing"
+    NON_FOOD = "non_food"
+    REPEATED = "repeated"
+    MEAL_GONE = "meal_gone"
+    CREATE_ONLY = "create_only"
+    RECIPE_DELETED = "recipe_deleted"
 
-    def __init__(self, message: str) -> None:
+
+class RecipeWriteRefused(Exception):
+    """Una ricetta che non si scrive. `message` è la frase per Claude (o per il chiamante),
+    `code` dice quale rifiuto è (chi traduce per il modulo guarda il codice, non la frase);
+    `subject` è il nome mostrato dell'ingrediente, per il non alimentare e la riga doppia."""
+
+    def __init__(self, message: str, code: WriteRefusalCode, subject: str | None = None) -> None:
         super().__init__(message)
         self.message = message
+        self.code = code
+        self.subject = subject
 
 
 class ChangeRefusalCode(StrEnum):
@@ -156,7 +173,9 @@ async def meal_snapshot(session: AsyncSession, meal: Meal) -> MealSnapshot:
 def _invalid(exc: ValidationError, what: str) -> RecipeWriteRefused:
     first = exc.errors()[0]
     field = ".".join(str(part) for part in first["loc"]) or what
-    return RecipeWriteRefused(f"{what}: il campo {field} non è valido ({first['msg']}).")
+    return RecipeWriteRefused(
+        f"{what}: il campo {field} non è valido ({first['msg']}).", WriteRefusalCode.INVALID
+    )
 
 
 def _check_fields(draft: "MealRecipeDraft") -> None:
@@ -190,7 +209,8 @@ async def _to_form_lines(
             linked = await ingredient_for_new_name(session, name)
             if linked is None:
                 raise RecipeWriteRefused(
-                    f"{name} non è in anagrafica: per crearlo serve anche il reparto."
+                    f"{name} non è in anagrafica: per crearlo serve anche il reparto.",
+                    WriteRefusalCode.UNKNOWN_NAME,
                 )
             ingredient_id, name = linked.id, None
         try:
@@ -269,22 +289,22 @@ async def write_meal_recipe(
     # rilegge il pasto com'è, poi i controlli qui sotto lo trovano con la ricetta già legata.
     locked = await lock_meal(session, meal.id)
     if locked is None:
-        raise RecipeWriteRefused(MEAL_GONE_MESSAGE)
+        raise RecipeWriteRefused(MEAL_GONE_MESSAGE, WriteRefusalCode.MEAL_GONE)
     meal = locked  # con `populate_existing` è lo stesso oggetto di chi chiama, riletto
     if allowed_recipe_ids is not None and meal.recipe_id not in allowed_recipe_ids:
-        raise RecipeWriteRefused(CREATE_ONLY_MESSAGE)
+        raise RecipeWriteRefused(CREATE_ONLY_MESSAGE, WriteRefusalCode.CREATE_ONLY)
     refuse_if_no_recipe_here(meal)
     _check_fields(draft)
     meal_id = meal.id
     before = await meal_snapshot(session, meal)
     if expected is not None and before != expected:
-        raise RecipeWriteRefused(STALE_WRITE_MESSAGE)
+        raise RecipeWriteRefused(STALE_WRITE_MESSAGE, WriteRefusalCode.STALE)
     recipe: Recipe | None = None
     if meal.recipe_id is not None:
         recipe = await get_recipe(session, meal.recipe_id)
         assert recipe is not None
         if recipe.archived_at is not None:
-            raise RecipeWriteRefused(RECIPE_DELETED_MESSAGE)
+            raise RecipeWriteRefused(RECIPE_DELETED_MESSAGE, WriteRefusalCode.RECIPE_DELETED)
     created = recipe is None
     new_ingredients: list[uuid.UUID] = []
     new_text = recipe is None or (title, description) != (recipe.title, recipe.description)
@@ -301,14 +321,16 @@ async def write_meal_recipe(
                 if line.ingredient_id is None and not (line.name or "").strip():
                     raise RecipeWriteRefused(
                         "Una riga non dice quale ingrediente è: serve `ingredient_id` "
-                        "oppure il nome."
+                        "oppure il nome.",
+                        WriteRefusalCode.LINE_WITHOUT_INGREDIENT,
                     )
                 if line.ingredient_id is not None and (
                     await session.get(Ingredient, line.ingredient_id) is None
                 ):
                     raise RecipeWriteRefused(
                         f"L'ingrediente {line.ingredient_id} non esiste: "
-                        "cercalo di nuovo con search_ingredients."
+                        "cercalo di nuovo con search_ingredients.",
+                        WriteRefusalCode.INGREDIENT_MISSING,
                     )
             lines = await resolve_lines(
                 session, await _to_form_lines(session, draft.lines), created=new_ingredients
@@ -346,11 +368,15 @@ async def write_meal_recipe(
         if isinstance(exc, NonFoodInRecipe):
             raise RecipeWriteRefused(
                 f"{exc.display_name} non è un alimento: una ricetta non può averlo. "
-                "Togli quella riga o scegli un altro ingrediente."
+                "Togli quella riga o scegli un altro ingrediente.",
+                WriteRefusalCode.NON_FOOD,
+                subject=exc.display_name,
             ) from exc
         if isinstance(exc, RepeatedIngredient):
             raise RecipeWriteRefused(
-                f"Due righe puntano allo stesso ingrediente, {exc.display_name}: tienine una."
+                f"Due righe puntano allo stesso ingrediente, {exc.display_name}: tienine una.",
+                WriteRefusalCode.REPEATED,
+                subject=exc.display_name,
             ) from exc
         raise
 

@@ -112,7 +112,8 @@ async def test_un_pasto_inesistente_e_404_e_niente_si_crea(logged_client, db_ses
         R, json=_corpo(pasta, meal_id="00000000-0000-0000-0000-000000000001")
     )
     assert r.status_code == 404
-    assert r.json()["detail"] == "pasto inesistente"
+    assert r.json()["code"] == "meal_gone"
+    assert r.json()["detail"] == "Il pasto non esiste più."
     dopo = (await db_session.execute(select(func.count()).select_from(Recipe))).scalar_one()
     assert dopo == prima
 
@@ -685,3 +686,113 @@ async def test_la_sostituzione_con_un_riferimento_sparito_risponde_404_non_500(
     r = await logged_client.post(R, json=_corpo(pasta, "Pasta a mano", meal_id=str(meal.id)))
 
     assert r.status_code == 404, r.text
+
+
+async def _sostituisci_con(logged_client, db_session, pasta, righe):
+    meal = await _pasto(db_session)
+    await _della_coda(db_session, meal, pasta)
+    meal_id = meal.id  # il rollback della richiesta scade il pasto
+    corpo = _corpo(pasta, "Pasta a mano", meal_id=str(meal_id))
+    corpo["ingredients"] = righe
+    r = await logged_client.post(R, json=corpo)
+    pasto = (await logged_client.get(f"{M}/{meal_id}")).json()
+    return r, pasto
+
+
+def _riga(ingredient_id):
+    return {"ingredient_id": str(ingredient_id), "role": "primary", "quantity_text": None,
+            "note": None}
+
+
+async def test_la_sostituzione_con_un_non_alimentare_dice_la_frase_del_modulo(
+    logged_client, db_session, pasta
+):
+    detersivo = await create_ingredient(
+        db_session, "detersivo", "Detersivo", IngredientCategory.CASA
+    )
+    await db_session.commit()
+
+    r, pasto = await _sostituisci_con(logged_client, db_session, pasta, [_riga(detersivo.id)])
+
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == (
+        "«Detersivo» non è un alimento: una ricetta non può averlo fra gli ingredienti. "
+        "Toglilo dalla riga, poi salva."
+    )
+    assert pasto["recipe"]["title"] == "Pasta della coda"
+
+
+async def test_la_sostituzione_con_una_riga_doppia_dice_la_frase_del_modulo(
+    logged_client, db_session, pasta
+):
+    r, pasto = await _sostituisci_con(
+        logged_client, db_session, pasta, [_riga(pasta.id), _riga(pasta.id)]
+    )
+
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == (
+        "Due righe puntano allo stesso ingrediente, «Pasta»: togline una, poi salva."
+    )
+    assert "code" not in r.json()
+    assert pasto["recipe"]["title"] == "Pasta della coda"
+
+
+async def test_la_sostituzione_con_un_ingrediente_sparito_dice_la_frase_del_modulo(
+    logged_client, db_session, pasta
+):
+    r, pasto = await _sostituisci_con(
+        logged_client, db_session, pasta, [_riga(uuid.uuid4())]
+    )
+
+    assert r.status_code == 404, r.text
+    assert r.json()["detail"] == (
+        "Un ingrediente agganciato è inesistente, forse unito a un altro: togli quella "
+        "riga e aggiungilo di nuovo, poi salva."
+    )
+    assert pasto["recipe"]["title"] == "Pasta della coda"
+
+
+async def test_la_sostituzione_col_pasto_sparito_e_meal_gone(
+    logged_client, db_session, pasta, monkeypatch
+):
+    meal = await _pasto(db_session)
+    await _della_coda(db_session, meal, pasta)
+
+    async def sparito(session, meal_id):
+        return None
+
+    monkeypatch.setattr("app.services.meal_recipes.lock_meal", sparito)
+    r = await logged_client.post(R, json=_corpo(pasta, "Pasta a mano", meal_id=str(meal.id)))
+
+    assert r.status_code == 404, r.text
+    assert r.json()["code"] == "meal_gone"
+    assert r.json()["detail"] == "Il pasto non esiste più."
+
+
+async def test_un_pasto_fuori_casa_con_la_ricetta_di_claude_non_si_sostituisce(
+    logged_client, db_session, pasta
+):
+    from app.services.meals import update_meal
+
+    meal = await _pasto(db_session)
+    await _della_coda(db_session, meal, pasta)
+    await update_meal(db_session, meal, {"away": True})
+    await db_session.commit()
+    ricette = await _conta_ricette(db_session)
+    modifiche = (
+        await db_session.execute(select(func.count()).select_from(RecipeChange))
+    ).scalar_one()
+
+    r = await logged_client.post(R, json=_corpo(pasta, "Pasta a mano", meal_id=str(meal.id)))
+
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "no_recipe_here"
+    assert r.json()["detail"] == "Un pasto fuori casa non ha una ricetta."
+    assert await _conta_ricette(db_session) == ricette
+    assert (
+        await db_session.execute(select(func.count()).select_from(RecipeChange))
+    ).scalar_one() == modifiche
+    titolo = (
+        await db_session.execute(select(Recipe.title).where(Recipe.id == meal.recipe_id))
+    ).scalar_one()
+    assert titolo == "Pasta della coda"
