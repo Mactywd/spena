@@ -151,6 +151,8 @@ def _parse_one(piece: str) -> tuple[Decimal | None, str | None]:
         article = _DI_ARTICLE_WORD.match(rest)
         if article:
             unit = article["word"].lower()
+            if unit == "di":
+                return (None, None)
         elif _DI_CUI.match(rest):
             return (value, None)
         else:

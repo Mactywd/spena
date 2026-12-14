@@ -104,6 +104,8 @@ from app.domain.quantities import (
         ("95%", (None, None)),
         ("12° C", (None, None)),
         ("95% q.b.", (None, None)),
+        # «di» non è un'unità neanche dopo l'articolo
+        ("1 di una di farina", (None, None)),
         # i vicini che non cambiano
         ("1 tazza", (Decimal("1"), "tazza")),
         ("95 g", (Decimal("95"), "g")),
