@@ -143,6 +143,7 @@ describe("PantryRow", () => {
       onRemove: vi.fn(),
       onRestock: vi.fn(),
       onExpiry: vi.fn().mockResolvedValue(undefined),
+      onNote: vi.fn().mockResolvedValue(undefined),
       onRevealed: vi.fn(),
     };
     const row = (busy: boolean) => (

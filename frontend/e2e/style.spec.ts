@@ -1545,7 +1545,7 @@ test("i suggerimenti sotto la barra della lista scorrono nel loro elenco, dentro
 
     // l'alias lungo si accorcia con i puntini e la pagina non scorre di lato
     expect(
-      await page.evaluate(() => document.documentElement.scrollWidth),
+      await page.evaluate<number>("document.documentElement.scrollWidth"),
       `a 375×${altezza} la pagina scorre di lato`
     ).toBeLessThanOrEqual(375);
     expect(
