@@ -2,9 +2,11 @@ import uuid
 from datetime import date, timedelta
 
 import pytest
+from sqlalchemy import update
 
 from app.db.models.ingredient import Ingredient, IngredientCategory
 from app.db.models.pantry import PantryItem
+from app.db.models.recipe import Recipe
 from app.domain.meals import MealSlot, MealStatus
 from app.domain.rules import PantryStatus, today_in_pantry
 from app.repositories.recipes import create_recipe
@@ -208,6 +210,45 @@ async def test_copiare_in_un_pasto_che_ha_gia_la_ricetta_e_409(logged_client, db
     assert (await logged_client.post(f"{M}/{m.id}/recipe/copy", json=corpo)).status_code == 201
     r = await logged_client.post(f"{M}/{m.id}/recipe/copy", json=corpo)
     assert r.status_code == 409 and r.json()["code"] == "has_recipe"
+
+
+async def test_scrivi_la_ricetta_non_sostituisce_una_copia_dal_ricettario(
+    logged_client, db_session
+):
+    """Decisione 2 del piano 2026-12-14-code-della-revisione: «Scrivi la ricetta» sostituisce
+    solo la ricetta che Claude ha creato e nessuno ha toccato (il suo `RecipeChange`).
+    Una copia dal ricettario non ne ha uno, quindi la risposta è 409 `has_recipe` e la
+    copia, con la sua foto, resta com'è."""
+    origine = await ricetta(db_session)
+    await db_session.execute(
+        update(Recipe)
+        .where(Recipe.id == origine.id)
+        .values(image_url="https://esempio.invalid/libro.jpg")
+    )
+    await db_session.commit()
+    m = await pasto(db_session, d(11), D)
+    copia = await logged_client.post(f"{M}/{m.id}/recipe/copy", json={"recipe_id": str(origine.id)})
+    assert copia.status_code == 201
+    prima = (await logged_client.get(f"{M}/{m.id}")).json()["recipe"]
+
+    corpo = {
+        "title": "Un'altra frittata", "description": None, "category": None,
+        "instructions": "Cuoci.", "servings": 2, "cost": None, "source": "manual",
+        "meal_id": str(m.id),
+        "ingredients": [
+            {"ingredient_id": str(origine.ingredients[0].ingredient_id), "role": "primary",
+             "quantity_text": "2", "note": None}
+        ],
+    }
+    r = await logged_client.post("/api/v1/recipes", json=corpo)
+    assert r.status_code == 409 and r.json()["code"] == "has_recipe"
+
+    dopo = (await logged_client.get(f"{M}/{m.id}")).json()["recipe"]
+    assert dopo["id"] == prima["id"]
+    assert dopo["title"] == prima["title"]
+    db_session.expire_all()
+    tenuta = await db_session.get(Recipe, uuid.UUID(prima["id"]))
+    assert tenuta.image_url == "https://esempio.invalid/libro.jpg"
 
 
 async def test_la_ricetta_d_origine_inesistente_e_404(logged_client, db_session):

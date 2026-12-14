@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { createTestQueryClient } from "../../test/queryClient";
@@ -102,6 +102,17 @@ describe("i tempi e la foto nel modulo", () => {
     await userEvent.click(screen.getByRole("button", { name: "Tienila" }));
     expect(screen.queryByText("La foto si toglie salvando.")).toBeNull();
     expect(screen.getByRole("button", { name: "Togli la foto" })).toBeInTheDocument();
+  });
+
+  it("una foto che non si carica non lascia la cornice: lo dice, e «Togli la foto» resta", () => {
+    stubCategories([[], 200]);
+    renderForm(valuesFromRecipe({ ...DETAIL, image_url: "https://esempio.invalid/rotta.jpg" }));
+
+    fireEvent.error(screen.getByRole("img", { name: "La foto della ricetta" }));
+
+    expect(screen.getByText("La foto non si carica.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Togli la foto" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "La foto della ricetta" })).toBeNull();
   });
 
   it("senza foto non c'è nessuno dei due", () => {
