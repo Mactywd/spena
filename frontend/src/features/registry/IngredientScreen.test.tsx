@@ -32,6 +32,7 @@ const ANTEPRIMA: MergeCounts = {
   recipes_rebuilt: 2, recipe_lines_moved: 1, pantry_items: 1, shopping_items: 0,
   shopping_items_dropped: 0, products: 0,
   aliases: 2, cooking_events_relinked: 0,
+  inherited_emoji: false, inherited_food: false, inherited_weights: 0,
 };
 
 type FetchRoute = (path: string, init?: RequestInit) => [unknown, number];

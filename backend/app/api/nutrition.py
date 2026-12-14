@@ -58,6 +58,7 @@ def nutrition_out(view: NutritionView, weights: Sequence[Weight] = ()) -> Ingred
         state=view.state.value,
         decided_by=view.decided_by,
         food=CiqualFoodOut.model_validate(view.food) if view.food is not None else None,
+        to_check=view.to_check,
         nutrients=nutrient_rows(view.food.nutrients if view.food is not None else None),
         weights=weight_rows(weights),
         source=CIQUAL_SOURCE,

@@ -107,6 +107,9 @@ class MergeOut(BaseModel):
     products: int
     aliases: int
     cooking_events_relinked: int
+    inherited_emoji: bool
+    inherited_food: bool
+    inherited_weights: int
 
 
 class AliasMoveIn(BaseModel):

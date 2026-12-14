@@ -19,6 +19,7 @@ const CONTI: MergeCounts = {
   dry_run: true, loser_name: "pomodori", winner_id: "i-pomodoro", winner_name: "pomodoro",
   recipes_rebuilt: 2, recipe_lines_moved: 1, pantry_items: 1, shopping_items: 0,
   shopping_items_dropped: 0, products: 0, aliases: 2, cooking_events_relinked: 0,
+  inherited_emoji: false, inherited_food: false, inherited_weights: 0,
 };
 
 describe("mergePreviewText", () => {
@@ -62,6 +63,33 @@ describe("la voce di lista doppia", () => {
       "Uniti: «pomodori» ora è un alias di «pomodoro». Spostati qui: 3 ricette, 1 elemento di " +
         "dispensa, 2 alias. «pomodoro» era già in lista: la voce di «pomodori» è stata tolta."
     );
+  });
+});
+
+describe("cosa eredita il vincitore", () => {
+  const TRE = { ...CONTI, inherited_emoji: true, inherited_food: true, inherited_weights: 2 };
+
+  it("l'anteprima lo dice subito prima dell'alias", () => {
+    expect(mergePreviewText(TRE)).toContain(
+      "«pomodoro» prende da «pomodori» la figura, l'alimento CIQUAL e 2 pesi. «pomodori» diventa un alias di «pomodoro»."
+    );
+  });
+
+  it("col solo peso, al singolare", () => {
+    expect(mergePreviewText({ ...CONTI, inherited_weights: 1 })).toContain(
+      "«pomodoro» prende da «pomodori» 1 peso. «pomodori» diventa"
+    );
+  });
+
+  it("l'esito usa «ha preso»", () => {
+    expect(mergeDoneText({ ...TRE, dry_run: false })).toContain(
+      "«pomodoro» ha preso da «pomodori» la figura, l'alimento CIQUAL e 2 pesi."
+    );
+  });
+
+  it("senza niente da ereditare i testi non cambiano", () => {
+    expect(mergePreviewText(CONTI)).not.toContain("prende da");
+    expect(mergeDoneText({ ...CONTI, dry_run: false })).not.toContain("ha preso");
   });
 });
 

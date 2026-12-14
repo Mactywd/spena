@@ -42,13 +42,46 @@ afterEach(() => {
 });
 
 describe("RegistryScreen", () => {
-  it("senza testo spiega cosa si trova qui, e non chiede niente al server", () => {
+  it("senza testo spiega cosa si trova qui, e non cerca niente sul server", () => {
     const spy = stubRoutedFetch(() => [[], 200]);
     renderScreen();
 
     expect(screen.getByRole("heading", { name: "Anagrafica" })).toBeInTheDocument();
     expect(screen.getByText(/anche quel che in dispensa non c'è/)).toBeInTheDocument();
-    expect(spy).not.toHaveBeenCalled();
+    // l'unica richiesta è il conto delle voci da rivedere
+    expect(spy.mock.calls.map(([url]) => String(url))).toEqual([expect.stringContaining("/review/counts")]);
+  });
+
+  it("in cima c'è il link ai sostituti da rivedere, solo se ce ne sono", async () => {
+    stubRoutedFetch((path) =>
+      path.includes("/review/counts") ? [{ substitutes: 1105, foods: 0 }, 200] : [[], 200]
+    );
+    renderScreen();
+
+    const link = await screen.findByRole("link", { name: "Sostituti da rivedere (1105)" });
+    expect(link).toHaveAttribute("href", "/anagrafica/sostituti");
+    expect(screen.queryByRole("link", { name: /Alimenti da controllare/ })).not.toBeInTheDocument();
+  });
+
+  it("il link degli alimenti da controllare porta alla loro sezione", async () => {
+    stubRoutedFetch((path) =>
+      path.includes("/review/counts") ? [{ substitutes: 0, foods: 12 }, 200] : [[], 200]
+    );
+    renderScreen();
+
+    const link = await screen.findByRole("link", { name: "Alimenti da controllare (12)" });
+    expect(link).toHaveAttribute("href", "/anagrafica/sostituti#alimenti");
+    expect(screen.queryByRole("link", { name: /Sostituti da rivedere/ })).not.toBeInTheDocument();
+  });
+
+  it("senza niente da rivedere non ci sono link", async () => {
+    const spy = stubRoutedFetch((path) =>
+      path.includes("/review/counts") ? [{ substitutes: 0, foods: 0 }, 200] : [[], 200]
+    );
+    renderScreen();
+
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(screen.queryByRole("link", { name: /da rivedere|da controllare/ })).not.toBeInTheDocument();
   });
 
   it("chiede l'elenco intero: l'Anagrafica serve a trovare i quasi-doppioni", async () => {

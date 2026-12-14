@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.ingredient import Ingredient
 from app.db.models.nutrition import CiqualFood, IngredientNutrition, NutritionDecider
+from app.domain.ciqual_check import food_fits_category
 from app.domain.rules import IngredientKind
 from app.repositories.ciqual import get_food
 
@@ -51,6 +52,8 @@ class NutritionView:
     state: NutritionState
     decided_by: str | None = None
     food: CiqualFood | None = None
+    # una scelta dell'AI il cui gruppo CIQUAL non sta nel reparto (`domain/ciqual_check.py`)
+    to_check: bool = False
 
 
 async def _ingredient(session: AsyncSession, ingredient_id: uuid.UUID) -> Ingredient:
@@ -77,7 +80,13 @@ async def nutrition_of(session: AsyncSession, ingredient_id: uuid.UUID) -> Nutri
         return NutritionView(NutritionState.UNDECIDED)
     if row.ciqual_code is None:
         return NutritionView(NutritionState.NONE, row.decided_by)
-    return NutritionView(NutritionState.FOOD, row.decided_by, await get_food(session, row.ciqual_code))
+    food = await get_food(session, row.ciqual_code)
+    to_check = (
+        row.decided_by == NutritionDecider.AI
+        and food is not None
+        and food_fits_category(ingredient.category, food.group_fr) is False
+    )
+    return NutritionView(NutritionState.FOOD, row.decided_by, food, to_check)
 
 
 async def choose_food(
@@ -146,5 +155,43 @@ async def apply_ai_choice(
         pg_insert(IngredientNutrition)
         .from_select(["ingredient_id", "ciqual_code", "decided_by"], alive_food)
         .on_conflict_do_nothing(index_elements=[IngredientNutrition.ingredient_id])
+    )
+    return result.rowcount == 1
+
+
+async def inherit_choice(
+    session: AsyncSession, winner_id: uuid.UUID, code: str | None, decided_by: str
+) -> bool:
+    """La scelta del perdente di una fusione, dove il vincitore non ne ha una. `True` se
+    l'ha scritta.
+
+    Passa solo una scelta vera (`code` non nullo), e solo dove la riga del vincitore non
+    c'è, oppure è un «nessuno» deciso dall'AI: un «nessuno» deciso da una persona resta, e
+    un codice del vincitore resta sempre (Mattia, 2026-11-23). Chi ha deciso passa con la
+    scelta: una scelta dell'AI resta dell'AI, quindi da rivedere. La condizione sta
+    nell'UPDATE stesso, come in `apply_ai_choice`, e vale solo per un alimento.
+    """
+    if code is None or decided_by not in (NutritionDecider.AI, NutritionDecider.HUMAN):
+        return False
+    alive_food = select(
+        literal(winner_id),
+        literal(code, type_=String),
+        literal(decided_by, type_=String),
+        func.now(),
+    ).where(Ingredient.id == winner_id, Ingredient.kind == IngredientKind.FOOD)
+    statement = pg_insert(IngredientNutrition).from_select(
+        ["ingredient_id", "ciqual_code", "decided_by", "decided_at"], alive_food
+    )
+    result = await session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[IngredientNutrition.ingredient_id],
+            set_={
+                "ciqual_code": statement.excluded.ciqual_code,
+                "decided_by": statement.excluded.decided_by,
+                "decided_at": statement.excluded.decided_at,
+            },
+            where=(IngredientNutrition.ciqual_code.is_(None))
+            & (IngredientNutrition.decided_by == NutritionDecider.AI),
+        )
     )
     return result.rowcount == 1

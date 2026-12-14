@@ -183,7 +183,8 @@ async def test_le_coppie_da_pesare_sono_quelle_senza_un_peso(db_session):
 
 
 async def test_la_fusione_perde_i_pesi_del_perdente(db_session):
-    """Deciso da Mattia il 2026-10-13 (spec §12): il vincitore tiene i suoi."""
+    """Il vincitore tiene il suo peso quando ne ha uno per quell'unità (Mattia, 2026-11-23,
+    che per il resto fa ereditare i pesi del perdente: `test_registry_merge.py`)."""
     voci = await _mondo(db_session)
     uovo = Ingredient(name="uovo", display_name="Uovo", category="altro")
     db_session.add(uovo)

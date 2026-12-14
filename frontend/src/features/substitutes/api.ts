@@ -55,3 +55,11 @@ export function saveIngredientSubstitution(
     body: JSON.stringify(body),
   });
 }
+
+/** «Chiedi all'AI» per una voce senza risposta: il server chiede, salva e rimanda la scheda.
+ * Senza AI torna la scheda com'è con `ai_failed`, mai un errore: «Scrivi tu» resta. */
+export function askIngredientSubstitution(ingredientId: string, context: SubstitutionContext) {
+  return apiFetch<IngredientSubstitutions>(`/ingredients/${ingredientId}/substitutes/${context}/ask`, {
+    method: "POST",
+  });
+}

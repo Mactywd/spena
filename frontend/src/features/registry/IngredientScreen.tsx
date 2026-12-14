@@ -237,7 +237,7 @@ function IngredientCard({ id }: { id: string }) {
 
       {/* S4: i valori dell'alimento CIQUAL, in fondo e solo per un alimento. Una voce non
           alimentare non ha valori nutrizionali, e non li chiede */}
-      {ingredient.kind === "food" && <NutritionSection ingredientId={ingredient.id} />}
+      {ingredient.kind === "food" && <NutritionSection ingredientId={ingredient.id} category={ingredient.category} />}
     </Screen>
   );
 }

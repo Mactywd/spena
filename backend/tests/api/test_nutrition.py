@@ -13,6 +13,7 @@ import pytest_asyncio
 from app.db.models.ingredient import Ingredient
 from app.domain.ciqual import CiqualRow
 from app.repositories.ciqual import upsert_foods
+from app.services.ingredient_nutrition import apply_ai_choice
 
 CITAZIONE = "Anses. 2025. Table de composition nutritionnelle des aliments Ciqual"
 
@@ -43,7 +44,7 @@ async def test_un_ingrediente_da_decidere(logged_client, mondo):
 
     assert risposta.status_code == 200
     assert risposta.json() == {
-        "state": "undecided", "decided_by": None, "food": None, "nutrients": [], "weights": [],
+        "state": "undecided", "decided_by": None, "food": None, "to_check": False, "nutrients": [], "weights": [],
         "source": "CIQUAL 2025", "citation": CITAZIONE,
     }
 
@@ -137,3 +138,48 @@ async def test_le_rotte_chiedono_l_accesso(client):
     assert (await client.get("/api/v1/ciqual/foods", params={"q": "tomate"})).status_code == 401
     percorso = f"/api/v1/ingredients/{uuid.uuid4()}/nutrition"
     assert (await client.get(percorso)).status_code == 401
+
+
+async def _scelta_ai(db_session, nome: str, reparto: str, codice: str | None) -> str:
+    """Un ingrediente col reparto dato e una scelta dell'AI; si salva con `commit`."""
+    voce = Ingredient(name=nome, display_name=nome.capitalize(), category=reparto)
+    db_session.add(voce)
+    await db_session.flush()
+    await apply_ai_choice(db_session, voce.id, codice)
+    voce_id = str(voce.id)
+    await db_session.commit()
+    return voce_id
+
+
+async def test_una_scelta_dell_ai_fuori_reparto_e_da_controllare(db_session, logged_client, mondo):
+    # «Tomate, crue» è del gruppo «légumes»: in un ingrediente di carne non c'entra
+    manzo = await _scelta_ai(db_session, "manzo", "carne", "90001")
+
+    risposta = await logged_client.get(f"/api/v1/ingredients/{manzo}/nutrition")
+
+    assert risposta.json()["to_check"] is True
+    # la stessa scelta, in un reparto che le sta bene, non lo è
+    pomodoro = await logged_client.get(f"/api/v1/ingredients/{mondo['pomodoro']}/nutrition")
+    assert pomodoro.json()["to_check"] is False
+
+    # la stessa scelta fatta a mano non è mai da controllare
+    fatta = await logged_client.put(
+        f"/api/v1/ingredients/{manzo}/nutrition", json={"ciqual_code": "90001"}
+    )
+    assert (fatta.json()["decided_by"], fatta.json()["to_check"]) == ("human", False)
+
+
+async def test_un_reparto_senza_controllo_non_e_mai_da_controllare(db_session, logged_client, mondo):
+    sale = await _scelta_ai(db_session, "salemarino", "altro", "90001")
+
+    risposta = await logged_client.get(f"/api/v1/ingredients/{sale}/nutrition")
+
+    assert risposta.json()["to_check"] is False
+
+
+async def test_un_nessuno_e_un_non_deciso_non_sono_da_controllare(db_session, logged_client, mondo):
+    nessuno = await _scelta_ai(db_session, "vitello", "carne", None)
+
+    assert (await logged_client.get(f"/api/v1/ingredients/{nessuno}/nutrition")).json()["to_check"] is False
+    da_decidere = await logged_client.get(f"/api/v1/ingredients/{mondo['pomodoro']}/nutrition")
+    assert da_decidere.json()["to_check"] is False

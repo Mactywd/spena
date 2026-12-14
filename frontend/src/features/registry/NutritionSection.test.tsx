@@ -11,7 +11,7 @@ import type { IngredientDetail } from "../../domain/types";
 
 const CITAZIONE = "Anses. 2025. Table de composition nutritionnelle des aliments Ciqual";
 const DA_DECIDERE: IngredientNutrition = {
-  state: "undecided", decided_by: null, food: null, nutrients: [], weights: [], source: "CIQUAL 2025", citation: CITAZIONE,
+  state: "undecided", decided_by: null, to_check: false, food: null, nutrients: [], weights: [], source: "CIQUAL 2025", citation: CITAZIONE,
 };
 const TROVATI: CiqualFood[] = [
   { code: "90001", name_fr: "Tomate, crue", group_fr: "légumes" },
@@ -20,6 +20,7 @@ const TROVATI: CiqualFood[] = [
 const POMODORO: IngredientNutrition = {
   state: "food",
   decided_by: "ai",
+  to_check: false,
   food: TROVATI[0],
   nutrients: [
     { key: "kcal", label: "Energia", unit: "kcal", main: true, value: 18 },
@@ -69,10 +70,10 @@ function client() {
   return createTestQueryClient();
 }
 
-function renderSection() {
+function renderSection(category = "verdura") {
   render(
     <QueryClientProvider client={client()}>
-      <NutritionSection ingredientId="i-pomodoro" />
+      <NutritionSection ingredientId="i-pomodoro" category={category} />
     </QueryClientProvider>
   );
 }
@@ -82,6 +83,42 @@ afterEach(() => {
 });
 
 describe("NutritionSection", () => {
+  it("una scelta fuori reparto è da controllare", async () => {
+    const fuori: IngredientNutrition = {
+      ...POMODORO,
+      to_check: true,
+      food: { code: "90002", name_fr: "Boeuf, cru", group_fr: "viandes\n  crues" },
+    };
+    const spy = stub(
+      rotte(fuori, (path, init) =>
+        init?.method === "PUT" && path.endsWith("/ingredients/i-pomodoro/nutrition")
+          ? [{ ...fuori, to_check: false, decided_by: "human" }, 200]
+          : undefined
+      )
+    );
+    renderSection("pesce");
+
+    const frase = "Da controllare: l'AI ha scelto un alimento di «viandes crues», che non è del reparto «pesce».";
+    expect(await screen.findByText(frase)).toBeInTheDocument();
+    expect(screen.getByText(frase).className).toContain("text-low");
+
+    await userEvent.click(screen.getByRole("button", { name: "Va bene così" }));
+
+    await waitFor(() => expect(screen.queryByText(frase)).not.toBeInTheDocument());
+    const put = chiamate(spy, "PUT", "/ingredients/i-pomodoro/nutrition");
+    expect(put).toHaveLength(1);
+    expect(JSON.parse(String((put[0][1] as RequestInit).body))).toEqual({ ciqual_code: "90002" });
+  });
+
+  it("senza to_check niente frase e niente «Va bene così»", async () => {
+    stub(rotte({ ...POMODORO, to_check: false }));
+    renderSection("pesce");
+
+    await screen.findByText("Tomate, crue");
+    expect(screen.queryByText(/Da controllare/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Va bene così" })).not.toBeInTheDocument();
+  });
+
   it("non ancora abbinato: lo dice, offre «Scegli l'alimento», e cita la fonte", async () => {
     stub(rotte(DA_DECIDERE));
     renderSection();

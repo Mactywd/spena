@@ -12,7 +12,7 @@ const PEZZO: UnitWeight = { unit: "pezzo", unit_label: "pezzo", grams: null, sta
 
 function aglio(weights: UnitWeight[]): IngredientNutrition {
   return {
-    state: "undecided", decided_by: null, food: null, nutrients: [], weights,
+    state: "undecided", decided_by: null, to_check: false, food: null, nutrients: [], weights,
     source: "CIQUAL 2025", citation: "Anses. 2025. Table de composition nutritionnelle des aliments Ciqual",
   };
 }
@@ -39,7 +39,7 @@ function renderSection() {
   const client = createTestQueryClient();
   render(
     <QueryClientProvider client={client}>
-      <NutritionSection ingredientId="i-aglio" />
+      <NutritionSection ingredientId="i-aglio" category="verdura" />
     </QueryClientProvider>
   );
 }

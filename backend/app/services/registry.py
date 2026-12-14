@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.change_card import ChangeCardRow
 from app.db.models.ingredient import Ingredient, IngredientAlias, IngredientCategory
+from app.db.models.nutrition import IngredientNutrition, IngredientUnitGrams
 from app.db.models.pantry import PantryItem
 from app.db.models.product import Product
 from app.db.models.recipe import Recipe, RecipeIngredient
@@ -48,6 +49,7 @@ from app.repositories.ingredients import (
 )
 from app.repositories.products import find_by_barcode
 from app.repositories.substitutions import move_substitutions
+from app.services.ingredient_nutrition import inherit_choice
 from app.services.recipe_import.manual import DecisionRefused, ManualDecision, decide_by_hand
 from app.services.recipe_import.materialize import (
     materialize_ready,
@@ -55,6 +57,7 @@ from app.services.recipe_import.materialize import (
     stronger,
 )
 from app.services.recipe_import.undo import undo_decision
+from app.services.unit_grams import inherit_grams
 
 # La fonte degli alias che nascono da una correzione a mano. Non sono la metà di una
 # decisione della coda, quindi l'anagrafica li può spostare e togliere.
@@ -148,6 +151,10 @@ class MergeCounts:
     products: int
     aliases: int  # alias che il vincitore guadagna, nome del perdente compreso
     cooking_events_relinked: int
+    # quel che il vincitore eredita dal perdente dove non ha niente (decisioni 1 e 2)
+    inherited_emoji: bool = False
+    inherited_food: bool = False
+    inherited_weights: int = 0
 
 
 async def _ingredient(session: AsyncSession, ingredient_id: uuid.UUID) -> Ingredient:
@@ -595,6 +602,14 @@ async def merge_ingredients(
     vincitore: chi lo scrive nella lista trova ancora qualcosa. Le pagine rimesse in
     attesa tornano ricette qui dentro, e le loro cotture con loro (§5.2).
 
+    Eredita anche le scelte del perdente, dove il vincitore non ne ha una (Mattia,
+    2026-11-23, decisioni 1 e 2): la figura se il vincitore ha `NULL` o «Nessuna»; l'alimento
+    CIQUAL se il vincitore non ha la riga o ha un «nessuno» deciso dall'AI, con il
+    `decided_by` del perdente; i pesi unità per unità con la stessa regola. Le scelte si
+    fotografano prima dei termini, perché l'annullamento dell'ultimo termine può cancellare
+    il perdente e le sue righe in CASCADE, e si scrivono alla fine, prima di rifare le
+    ricette, che così leggono già l'alimento del vincitore.
+
     È l'unica correzione che non si annulla: per questo `preview_merge` la esegue
     tutta dentro un SAVEPOINT prima di chiedere conferma.
 
@@ -633,6 +648,24 @@ async def merge_ingredients(
     )
     names = [loser.name, loser.display_name, *alias_names]
     aliases_before = await _alias_count(session, winner.id)
+    # le scelte del perdente, fotografate: dopo l'annullamento dei termini il perdente può
+    # non esserci più, e le sue righe con lui
+    loser_emoji = loser.emoji
+    loser_food = (
+        await session.execute(
+            select(IngredientNutrition.ciqual_code, IngredientNutrition.decided_by).where(
+                IngredientNutrition.ingredient_id == loser_id
+            )
+        )
+    ).first()
+    loser_weights = [
+        (row.unit_id, row.grams, row.decided_by)
+        for row in await session.execute(
+            select(
+                IngredientUnitGrams.unit_id, IngredientUnitGrams.grams, IngredientUnitGrams.decided_by
+            ).where(IngredientUnitGrams.ingredient_id == loser_id)
+        )
+    ]
 
     terms = list(
         (await session.execute(select(ImportTerm).where(ImportTerm.ingredient_id == loser_id))).scalars()
@@ -720,6 +753,22 @@ async def merge_ingredients(
             await remember_alias(session, winner.id, name, source=MANUAL_ALIAS_SOURCE)
     await session.flush()
 
+    inherited_emoji = False
+    canonical = canonical_emoji(loser_emoji) if loser_emoji else None
+    if canonical is not None and not winner.emoji:
+        # la stessa assegnazione di `set_ingredient_emoji`, dopo `canonical_emoji`
+        winner.emoji = canonical
+        inherited_emoji = True
+        await session.flush()
+    inherited_food = False
+    inherited_weights = 0
+    if winner.kind == IngredientKind.FOOD:
+        if loser_food is not None:
+            inherited_food = await inherit_choice(
+                session, winner.id, loser_food.ciqual_code, loser_food.decided_by
+            )
+        inherited_weights = await inherit_grams(session, winner.id, loser_weights)
+
     materialized = await materialize_ready(session, GIALLOZAFFERANO)
     return MergeCounts(
         loser_name=loser_name,
@@ -732,6 +781,9 @@ async def merge_ingredients(
         products=products,
         aliases=await _alias_count(session, winner.id) - aliases_before,
         cooking_events_relinked=materialized.relinked,
+        inherited_emoji=inherited_emoji,
+        inherited_food=inherited_food,
+        inherited_weights=inherited_weights,
     )
 
 

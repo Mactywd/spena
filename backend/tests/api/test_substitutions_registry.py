@@ -3,7 +3,9 @@ rivedere, la voce scritta a mano, le correzioni delle ricette."""
 
 import uuid
 
+import pytest
 import pytest_asyncio
+from sqlalchemy import select
 
 from app.db.models.ingredient import Ingredient, IngredientCategory
 from app.db.models.recipe import RecipeSource
@@ -11,6 +13,9 @@ from app.domain.substitutions import SubstitutionContext, SubstitutionVerdict
 from app.repositories import substitutions as repo
 from app.repositories.recipes import create_recipe
 from app.repositories.substitutions import Answer
+from app.db.models.llm_call import LlmCall
+from app.services.llm import LLM_FAILURE_NOTICES, LlmFailureKind
+from llm_fakes import FakeLlm
 
 SALATO = SubstitutionContext.SAVORY
 
@@ -56,6 +61,8 @@ async def test_la_scheda_ha_un_contesto_per_dove_compare(db_session, logged_clie
     assert risposta.json() == {
         "ingredient_id": str(voci["burro"].id),
         "recipe_overrides": 1,
+        "ai_failed": False,
+        "ai_notice": None,
         "contexts": [
             {"context": "salato", "recipes": 1, "verdict": "substitutes", "decided_by": "ai",
              "substitutes": [{"ingredient_id": str(voci["margarina"].id), "name": "margarina", "note": "metà dose"}]},
@@ -120,3 +127,86 @@ async def test_un_non_alimentare_non_ha_contesti(logged_client, burro):
     voci, _ = burro
     corpo = (await logged_client.get(f"/api/v1/ingredients/{voci['detersivo'].id}/substitutes")).json()
     assert (corpo["contexts"], corpo["recipe_overrides"]) == ([], 0)
+
+
+@pytest.fixture
+def con_chiave(monkeypatch):
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chiave-finta")
+    yield
+    get_settings.cache_clear()
+
+
+def _ask(voci, contesto="salato"):
+    return f"/api/v1/ingredients/{voci['burro'].id}/substitutes/{contesto}/ask"
+
+
+async def test_chiedi_all_ai_scrive_la_voce(
+    db_session, logged_client, burro, con_chiave, monkeypatch
+):
+    voci, _ = burro
+    finto = FakeLlm({"esito": "sostituti", "sostituti": [{"nome": "margarina", "nota": ""}]})
+    monkeypatch.setattr("app.services.substitutions.open_client", lambda: finto)
+
+    risposta = await logged_client.post(_ask(voci))
+
+    assert risposta.status_code == 200
+    corpo = risposta.json()
+    assert (corpo["ai_failed"], corpo["ai_notice"]) == (False, None)
+    salato = next(c for c in corpo["contexts"] if c["context"] == "salato")
+    assert (salato["verdict"], salato["decided_by"]) == ("substitutes", "ai")
+    assert [s["name"] for s in salato["substitutes"]] == ["margarina"]
+    assert finto.options == [{"timeout": 45.0, "max_retries": 1}]
+    chiamate = (await db_session.execute(select(LlmCall.call_site))).scalars().all()
+    assert chiamate == ["ingredient_substitutes"]
+
+
+async def test_chiedi_all_ai_non_chiama_se_la_voce_c_e_gia(
+    db_session, logged_client, burro, con_chiave, monkeypatch
+):
+    voci, _ = burro
+    await repo.store_ai_answer(db_session, voci["burro"].id, SALATO, Answer(SubstitutionVerdict.OMIT))
+    finto = FakeLlm()
+    monkeypatch.setattr("app.services.substitutions.open_client", lambda: finto)
+
+    corpo = (await logged_client.post(_ask(voci))).json()
+
+    assert finto.bodies == []
+    assert corpo["ai_failed"] is False
+    assert corpo["contexts"][0]["verdict"] == "omit"
+
+
+async def test_chiedi_all_ai_senza_chiave_dice_perche(
+    db_session, logged_client, burro, monkeypatch
+):
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    voci, _ = burro
+
+    risposta = await logged_client.post(_ask(voci))
+
+    assert risposta.status_code == 200
+    corpo = risposta.json()
+    assert corpo["ai_failed"] is True
+    assert corpo["ai_notice"] == LLM_FAILURE_NOTICES[LlmFailureKind.NOT_CONFIGURED]
+    assert corpo["contexts"][0]["verdict"] is None
+    assert (await db_session.execute(select(LlmCall))).scalars().all() == []
+    get_settings.cache_clear()
+
+
+async def test_chiedi_all_ai_rifiuta_un_non_alimentare(logged_client, burro, con_chiave):
+    voci, _ = burro
+    risposta = await logged_client.post(
+        f"/api/v1/ingredients/{voci['detersivo'].id}/substitutes/salato/ask"
+    )
+    assert risposta.status_code == 422
+    assert "non è un alimento" in risposta.json()["detail"]
+
+
+async def test_chiedi_all_ai_un_ingrediente_che_non_c_e(logged_client, con_chiave):
+    risposta = await logged_client.post(f"/api/v1/ingredients/{uuid.uuid4()}/substitutes/salato/ask")
+    assert risposta.status_code == 404
