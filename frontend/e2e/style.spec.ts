@@ -4151,6 +4151,8 @@ test("le pagine scartate della coda d'import: bersagli da pollice, niente di lat
               non_food_name: null,
               requeueable: false,
               waiting_cooking_events: 0,
+              blocking_terms: [],
+              blocking_total: 0,
             },
             {
               id: "e2e-torta",
@@ -4160,6 +4162,11 @@ test("le pagine scartate della coda d'import: bersagli da pollice, niente di lat
               non_food_name: "Carta forno",
               requeueable: true,
               waiting_cooking_events: 2,
+              blocking_terms: [
+                { id: "e2e-t1", name: "carta forno con un nome molto lungo da misurare a 375px" },
+                { id: "e2e-t2", name: "alluminio" },
+              ],
+              blocking_total: 4,
             },
           ],
         },

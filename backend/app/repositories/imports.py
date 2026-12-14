@@ -9,9 +9,10 @@ import uuid
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models.ingredient import Ingredient
 from app.db.models.recipe_import import ImportState, ImportTerm, RecipeImport, TermDecision
 
 
@@ -187,6 +188,36 @@ async def decided_terms(
             ImportTerm.source == source,
             ImportTerm.decided_by == decided_by,
             ImportTerm.decision != TermDecision.PENDING,
+        )
+        .order_by(ImportTerm.decided_at.desc().nullslast(), ImportTerm.display_name)
+        .limit(limit)
+    )
+    return list(rows.scalars())
+
+
+async def search_decided_terms(
+    session: AsyncSession, source: str, q: str, limit: int = 50
+) -> list[ImportTerm]:
+    """Le decisioni il cui testo contiene `q`, di chiunque, le più recenti in cima.
+
+    Cerca fra tutte le decisioni, le automatiche comprese: anche una decisione
+    automatica si annulla, e un aggancio automatico sbagliato è proprio quello che non
+    sta fra le «Decisioni recenti». Si cerca nel nome a video del termine e nel nome e
+    nel nome a video dell'ingrediente (un ignorato non ne ha: si trova per il termine),
+    senza badare a maiuscole e minuscole. `%` e `_` nel testo sono lettere, non jolly
+    (`icontains` con `autoescape`). Mai un termine in coda, e l'ordine è quello di `decided_terms`.
+    """
+    rows = await session.execute(
+        select(ImportTerm)
+        .outerjoin(Ingredient, Ingredient.id == ImportTerm.ingredient_id)
+        .where(
+            ImportTerm.source == source,
+            ImportTerm.decision != TermDecision.PENDING,
+            or_(
+                ImportTerm.display_name.icontains(q, autoescape=True),
+                Ingredient.name.icontains(q, autoescape=True),
+                Ingredient.display_name.icontains(q, autoescape=True),
+            ),
         )
         .order_by(ImportTerm.decided_at.desc().nullslast(), ImportTerm.display_name)
         .limit(limit)

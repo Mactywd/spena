@@ -34,6 +34,11 @@ export function cookingWaitingText(count: number): string {
     : `${count} cotture registrate aspettano questa ricetta.`;
 }
 
+/** Dopo i link dei termini mostrati: quanti ce ne sono ancora. */
+export function othersText(rest: number): string {
+  return rest === 1 ? "e un altro" : `e altri ${rest}`;
+}
+
 /** «A», «A» e «B», «A», «B» e «C». */
 function quotedList(names: string[]): string {
   const quoted = names.map((name) => `«${name}»`);
@@ -49,8 +54,7 @@ function waitingPart(terms: string[]): string {
     .slice(0, 3)
     .map((name) => `«${name}»`)
     .join(", ");
-  const rest = terms.length - 3;
-  return `aspetta le decisioni su ${shown} e ${rest === 1 ? "un altro" : `altri ${rest}`}`;
+  return `aspetta le decisioni su ${shown} ${othersText(terms.length - 3)}`;
 }
 
 function stillSkippedPart(cause: SkipCause | null, nonFoodName: string | null): string {

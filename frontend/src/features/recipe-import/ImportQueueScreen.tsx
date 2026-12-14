@@ -1,8 +1,9 @@
-import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { aiNoticeOf } from "../../api/aiNotice";
+import { useDebounced } from "../../hooks/useDebounced";
 import { defaultQueryRetryPredicate } from "../../lib/queryRetry";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
@@ -11,10 +12,12 @@ import { useNotice } from "../../components/ui/noticeContext";
 import type { DecideResult, ImportTerm } from "../../domain/types";
 import {
   decideTerm,
+  DECISIONS_LIMIT,
   decideWithAi,
   fetchImportStatus,
   fetchImportTerm,
   fetchImportTerms,
+  searchDecidedTerms,
   undoTerm,
 } from "./api";
 import { DecidedTermRow } from "./DecidedTermRow";
@@ -157,9 +160,8 @@ function undoResultMessage({
   return `${recipesPart}${adoptedPart}${ingredientPart}`;
 }
 
-/** Quante decisioni recenti mostra l'elenco: lo stesso tetto che `fetchImportTerms`
- * chiede per ciascun autore. */
-const RECENT_DECISIONS_LIMIT = 50;
+/** L'attesa prima che il testo cercato parta (la stessa dell'anagrafica). */
+const SEARCH_DEBOUNCE_MS = 180;
 
 /** Le decisioni dell'AI e quelle a mano in un elenco solo, dalla più recente.
  *
@@ -176,7 +178,7 @@ function recentDecisions(byAi: ImportTerm[], byHand: ImportTerm[]): ImportTerm[]
     .sort(
       (a, b) => time(b) - time(a) || a.display_name.localeCompare(b.display_name, "it")
     )
-    .slice(0, RECENT_DECISIONS_LIMIT);
+    .slice(0, DECISIONS_LIMIT);
 }
 
 /** La revisione dei termini dell'import.
@@ -230,6 +232,26 @@ export function ImportQueueScreen() {
       defaultQueryRetryPredicate(count, error),
   });
   const focused = focus.data ?? null;
+  // il titolo della scheda a fuoco prende il fuoco una volta per ogni `?termine`
+  // nuovo, non a ogni rilettura della stessa scheda
+  const focusTitleRef = useRef<HTMLHeadingElement>(null);
+  const focusedDone = useRef<string | null>(null);
+  // la chiave cambia a ogni navigazione, anche verso lo stesso `?termine`: un secondo
+  // clic su «Annulla «x»» per il termine già a fuoco lo riporta in vista
+  const locationKey = useLocation().key;
+  const focusedReady = focused !== null && focused.id === focusId;
+  useEffect(() => {
+    if (focusId === null) {
+      focusedDone.current = null;
+      return;
+    }
+    if (!focusedReady || focusedDone.current === locationKey) return;
+    focusedDone.current = locationKey;
+    const title = focusTitleRef.current;
+    if (!title) return;
+    title.focus();
+    title.scrollIntoView?.({ block: "start" });
+  }, [focusId, focusedReady, locationKey]);
   // una volta in cima, non anche più sotto: due schede dello stesso termine
   const terms = queue.filter((term) => term.id !== focused?.id);
 
@@ -254,6 +276,24 @@ export function ImportQueueScreen() {
   const decided = recentDecisions(decidedByAi, decidedByHand).filter(
     (term) => term.id !== focused?.id
   );
+
+  // La ricerca fra tutte le decisioni, automatiche comprese. Quali combaciano lo dice il
+  // server; qui si manda il testo pulito e da 2 lettere. Sotto `import-terms`, così ogni
+  // decisione e ogni annullamento la rileggono.
+  const [searchText, setSearchText] = useState("");
+  const debounced = useDebounced(searchText, SEARCH_DEBOUNCE_MS).trim();
+  const searching = debounced.length >= 2;
+  const found = useQuery({
+    queryKey: ["import-terms", "search", debounced],
+    queryFn: () => searchDecidedTerms(debounced),
+    enabled: searching,
+    // fra una ricerca e la successiva resta l'elenco di prima, senza tornare alle recenti
+    placeholderData: keepPreviousData,
+  });
+  // l'elenco trovato prende il posto delle recenti solo se è arrivato: se la ricerca non
+  // risponde restano le recenti, mai un vuoto
+  const showFound = searching && found.data !== undefined;
+  const foundTerms = (found.data ?? []).filter((term) => term.id !== focused?.id);
 
   const askAi = useMutation({
     mutationFn: () => decideWithAi(),
@@ -365,7 +405,12 @@ export function ImportQueueScreen() {
 
       {focused && (
         <section aria-labelledby="termine-a-fuoco" className="pt-4">
-          <h2 id="termine-a-fuoco" className="text-sm font-medium text-ink-soft">
+          <h2
+            id="termine-a-fuoco"
+            ref={focusTitleRef}
+            tabIndex={-1}
+            className="text-sm font-medium text-ink-soft outline-none"
+          >
             Il termine che cercavi
           </h2>
           <ul className="pt-2">
@@ -457,7 +502,53 @@ export function ImportQueueScreen() {
         </ul>
       )}
 
-      {decided.length > 0 && (
+      <label className="mt-6 block text-sm font-medium text-ink-soft">
+        Cerca fra le decisioni
+        <input
+          value={searchText}
+          onChange={(event) => setSearchText(event.target.value)}
+          placeholder="Il termine o l'ingrediente"
+          className="mt-1.5"
+        />
+      </label>
+
+      {searching && found.isError && (
+        <Alert className="pt-2">
+          La ricerca fra le decisioni non risponde. Riprova tra poco.
+        </Alert>
+      )}
+
+      {showFound && (
+        <section className="pt-4">
+          <h2 className="text-sm font-medium text-ink-soft">Decisioni trovate</h2>
+          {foundTerms.length === 0 ? (
+            // niente frase se l'unica trovata è il termine già in cima, nella sua scheda
+            (found.data ?? []).length === 0 && (
+              <p className="pt-2 text-sm text-ink-soft">Nessuna decisione con queste lettere.</p>
+            )
+          ) : (
+            <>
+              {(found.data ?? []).length >= DECISIONS_LIMIT && (
+                <p className="pt-1 text-xs text-ink-faint">
+                  Ne mostro {DECISIONS_LIMIT}: scrivi di più per restringere.
+                </p>
+              )}
+              <ul className="pt-2">
+                {foundTerms.map((term) => (
+                  <DecidedTermRow
+                    key={term.id}
+                    term={term}
+                    pending={undo.isPending}
+                    onUndo={() => undo.mutate(term.id)}
+                  />
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+
+      {!showFound && decided.length > 0 && (
         <section className="pt-6">
           <h2 className="text-sm font-medium text-ink-soft">Decisioni recenti</h2>
           <p className="pt-1 text-xs text-ink-faint">

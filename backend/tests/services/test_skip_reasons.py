@@ -6,6 +6,8 @@ Gli ultimi due test passano per la materializzazione vera: il motivo che
 copia scritta nel test (prima lezione di CLAUDE.md).
 """
 
+import uuid
+
 import pytest
 
 from app.db.models.ingredient import IngredientCategory
@@ -16,6 +18,7 @@ from app.services.recipe_import.materialize import (
     EMPTY_REASON,
     NON_FOOD_PREFIX,
     SkipCause,
+    blocking_terms,
     explain_skip,
     materialize_ready,
 )
@@ -107,3 +110,52 @@ async def test_il_motivo_delle_righe_ignorate_scritto_da_materialize_si_rilegge(
 
     assert pagina.state == ImportState.SKIPPED
     assert explain_skip(pagina.payload, pagina.skipped_reason).cause == SkipCause.ALL_IGNORED
+
+
+def _termine(key: str, decision: str, ingredient_id: uuid.UUID | None = None) -> ImportTerm:
+    return ImportTerm(
+        id=uuid.uuid4(), source=GIALLOZAFFERANO, term_key=key, display_name=key.upper(),
+        occurrences=1, decision=decision, ingredient_id=ingredient_id,
+    )
+
+
+def _righe(*chiavi: str) -> list[dict]:
+    return [{"key": chiave, "name": chiave} for chiave in chiavi]
+
+
+def test_il_non_alimentare_in_mezzo_a_due_alimenti_da_solo_lui():
+    casa, cibo = uuid.uuid4(), uuid.uuid4()
+    termini = {
+        "a": _termine("a", TermDecision.MAPPED, cibo),
+        "b": _termine("b", TermDecision.MAPPED, casa),
+        "c": _termine("c", TermDecision.MAPPED, cibo),
+    }
+    trovati = blocking_terms(SkipCause.NON_FOOD, _righe("a", "b", "c"), termini, {casa})
+    assert [t.term_key for t in trovati] == ["b"]
+
+
+def test_quattro_ignorati_danno_quattro_termini_nell_ordine_delle_righe():
+    termini = {k: _termine(k, TermDecision.IGNORED) for k in "dcba"}
+    trovati = blocking_terms(SkipCause.ALL_IGNORED, _righe("c", "a", "d", "b"), termini, set())
+    assert [t.term_key for t in trovati] == ["c", "a", "d", "b"]
+
+
+def test_due_righe_con_la_stessa_chiave_danno_un_termine_solo():
+    termini = {"a": _termine("a", TermDecision.IGNORED)}
+    trovati = blocking_terms(SkipCause.ALL_IGNORED, _righe("a", "a"), termini, set())
+    assert [t.term_key for t in trovati] == ["a"]
+
+
+def test_un_termine_tornato_in_coda_non_blocca_piu():
+    termini = {
+        "a": _termine("a", TermDecision.PENDING),
+        "b": _termine("b", TermDecision.IGNORED),
+    }
+    trovati = blocking_terms(SkipCause.ALL_IGNORED, _righe("a", "b"), termini, set())
+    assert [t.term_key for t in trovati] == ["b"]
+
+
+@pytest.mark.parametrize("causa", [SkipCause.UNREADABLE, SkipCause.OTHER])
+def test_le_altre_cause_non_hanno_termini(causa):
+    termini = {"a": _termine("a", TermDecision.IGNORED)}
+    assert blocking_terms(causa, _righe("a"), termini, set()) == []
