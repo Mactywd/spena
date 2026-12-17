@@ -500,6 +500,8 @@ async def decide_terms(
     prima di ogni `create`. Il parallelo è sulla rete, non sul database: due `create`
     dello stesso nome scritti insieme sarebbero un doppione o una violazione del
     vincolo, e in sequenza il secondo trova quello che il primo ha appena creato.
+    Le scritture rileggono i termini col lucchetto, e uno deciso a mano intanto non si
+    tocca: la persona vince su una risposta arrivata dopo di lei.
 
     Un guasto su un termine lascia in coda solo quel termine. `LlmUnavailable`
     risale solo quando **nessuna** chiamata è partita — manca la chiave — perché
@@ -674,12 +676,32 @@ async def decide_terms(
             session, call_site=spesa.call_site, usage=spesa.usage, ok=spesa.ok
         )
 
-    by_id = {term.id: term for term in terms}
+    # Tutti i termini del giro, riletti col lucchetto e in ordine di `id` (l'ordine dei
+    # lucchetti della coda): le domande sono durate secondi o minuti, e intanto la persona
+    # può averne deciso qualcuno dalla sua scheda. Tutti, anche quelli senza proposta,
+    # perché `still_pending` conti su quel che il database dice ora. Qui sotto non parte
+    # più nessuna chiamata di rete: i termini restano bloccati solo per le scritture.
+    locked = list(
+        (
+            await session.execute(
+                select(ImportTerm)
+                .where(ImportTerm.id.in_([term.id for term in terms]))
+                .order_by(ImportTerm.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+    )
+    by_id = {term.id: term for term in locked}
     applied = created = ignored = 0
 
     for proposal in proposals:
         term = by_id.get(proposal.term_id)
         if term is None:
+            continue
+        if term.decision != TermDecision.PENDING:
+            # decisione 6 del piano 2026-12-14: deciso a mano mentre l'AI rispondeva. Il
+            # termine va a chi committa per primo, e la persona è arrivata prima
             continue
 
         if proposal.action == "ignore":
@@ -773,7 +795,7 @@ async def decide_terms(
         applied += 1
 
     await session.flush()
-    still_pending = sum(1 for term in terms if term.decision == TermDecision.PENDING)
+    still_pending = sum(1 for term in locked if term.decision == TermDecision.PENDING)
     return Decided(
         applied=applied,
         created=created,

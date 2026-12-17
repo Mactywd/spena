@@ -234,6 +234,23 @@ async def get_term(session: AsyncSession, term_id: uuid.UUID) -> ImportTerm | No
     return await session.get(ImportTerm, term_id)
 
 
+async def lock_term(session: AsyncSession, term_id: uuid.UUID) -> ImportTerm | None:
+    """Il termine col lucchetto della riga, riletto dal database.
+
+    Chi decide a mano aspetta qui una passata dell'AI che tiene lo stesso termine, e
+    dopo lo legge com'è stato committato: `populate_existing`, perché un oggetto già
+    nella sessione terrebbe i valori di prima del lucchetto.
+    """
+    return (
+        await session.execute(
+            select(ImportTerm)
+            .where(ImportTerm.id == term_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalars().first()
+
+
 async def get_page(session: AsyncSession, page_id: uuid.UUID) -> RecipeImport | None:
     return await session.get(RecipeImport, page_id)
 

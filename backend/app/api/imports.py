@@ -31,6 +31,7 @@ from app.repositories.imports import (
     decided_terms,
     get_page,
     get_term,
+    lock_term,
     pending_terms,
     search_decided_terms,
     skipped_pages,
@@ -300,7 +301,9 @@ async def decide(
     payload: TermDecisionIn,
     session: AsyncSession = Depends(get_session),
 ) -> DecisionOut:
-    term = await get_term(session, term_id)
+    # col lucchetto: se una passata dell'AI tiene questo termine, si aspetta il suo
+    # commit, e un termine che intanto ha deciso lei `decide_by_hand` lo rifiuta (409)
+    term = await lock_term(session, term_id)
     if term is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "termine inesistente")
 

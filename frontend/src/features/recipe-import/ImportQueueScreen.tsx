@@ -350,6 +350,14 @@ export function ImportQueueScreen() {
       queryClient.invalidateQueries({ queryKey: ["import-status"] });
       queryClient.invalidateQueries({ queryKey: ["recipes"] });
     },
+    onError: (error) => {
+      // un 409 dice che la coda a video è vecchia (per esempio l'AI ha deciso quel
+      // termine intanto): si rilegge, e la frase del server dice dove trovarlo
+      if (error instanceof ApiError && error.status === 409) {
+        queryClient.invalidateQueries({ queryKey: ["import-terms"] });
+        queryClient.invalidateQueries({ queryKey: ["import-status"] });
+      }
+    },
   });
 
   return (

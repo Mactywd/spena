@@ -330,6 +330,36 @@ describe("coda di revisione dell'import", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("una decisione su un termine già deciso rilegge la coda", async () => {
+    // l'AI l'ha deciso mentre la scheda era a video: il server rifiuta con la strada, e la
+    // coda si rilegge, così il termine sparisce da qui e compare fra le decisioni
+    const spy = renderQueue({
+      decideResult: [
+        {
+          detail:
+            "«Rigatoni» è già stato deciso nel frattempo: lo trovi fra le decisioni, e da lì si annulla.",
+        },
+        409,
+      ],
+    });
+    const letture = () =>
+      spy.mock.calls.filter(
+        ([url, init]) => String(url).endsWith("/imports/terms") && (init?.method ?? "GET") === "GET"
+      ).length;
+
+    const forse = await screen.findByRole("button", { name: /Forse «pasta»/i });
+    const prima = letture();
+    expect(prima).toBeGreaterThan(0);
+    await userEvent.click(forse);
+
+    expect(
+      await screen.findByText(
+        "«Rigatoni» è già stato deciso nel frattempo: lo trovi fra le decisioni, e da lì si annulla."
+      )
+    ).toBeInTheDocument();
+    await waitFor(() => expect(letture()).toBeGreaterThan(prima));
+  });
+
   it("un 500 sulla decisione resta sulla frase generica, con la rassicurazione", async () => {
     renderQueue({ decideResult: [{ detail: "rotto" }, 500] });
 
