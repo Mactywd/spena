@@ -8,7 +8,7 @@ import { Button } from "../../components/ui/Button";
 import { buttonClasses } from "../../components/ui/buttonClasses";
 import { ErrorState } from "../../components/ui/ErrorState";
 import { useNotice } from "../../components/ui/noticeContext";
-import type { RecipeBody } from "../../domain/types";
+import type { Meal, RecipeBody } from "../../domain/types";
 import { createRecipe } from "../recipes/api";
 import { RecipeForm } from "../recipe-form/RecipeForm";
 import { EMPTY_FORM } from "../recipe-form/formModel";
@@ -82,8 +82,17 @@ export function MealRecipeNewScreen() {
     }
   }
 
+  // il primo pasto caricato (React: «storing information from previous renders»)
+  const [openedMeal, setOpenedMeal] = useState<Meal | null>(null);
+  if (openedMeal === null && meal.data) setOpenedMeal(meal.data);
+  // Decisione 5: una volta costruito il modulo, nessuna rilettura in background lo
+  // smonta. Il pasto eliminato da un altro dispositivo fa fallire la rilettura (404,
+  // senza nuovi tentativi), ma quel che si sta scrivendo resta: il salvataggio
+  // risponde `meal_gone` e offre «Salva nel ricettario» (decisione 10).
+  const loaded = meal.data ?? openedMeal;
+
   const back = <BackLink to={`/pasti/${id}`} label="Pasto" />;
-  if (meal.isError) {
+  if (!loaded && meal.isError) {
     return (
       <div className="px-4 pt-2">
         {back}
@@ -95,9 +104,9 @@ export function MealRecipeNewScreen() {
       </div>
     );
   }
-  if (!meal.data) return <p className="px-4 pt-5 text-sm text-ink-soft">Carico il pasto…</p>;
+  if (!loaded) return <p className="px-4 pt-5 text-sm text-ink-soft">Carico il pasto…</p>;
   // una volta sola, dal piatto caricato: una rilettura non cancella quel che si scrive
-  const current = values ?? { ...EMPTY_FORM, title: meal.data.dish, servingsText: "1" };
+  const current = values ?? { ...EMPTY_FORM, title: loaded.dish, servingsText: "1" };
 
   return (
     <div className="px-4 pb-4 pt-2">

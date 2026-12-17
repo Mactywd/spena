@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -247,5 +247,47 @@ describe("la ricetta scritta per un pasto", () => {
     expect(screen.getByText(KEPT)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Vai ai pasti" })).toHaveAttribute("href", "/pasti");
     expect(screen.getByRole("button", { name: "Salva nel ricettario" })).toBeInTheDocument();
+  });
+
+  it("il pasto eliminato da un altro dispositivo: la rilettura non smonta il modulo", async () => {
+    let reads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: unknown, init?: RequestInit) => {
+        const path = String(url);
+        if (init?.method === "POST") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ code: "meal_gone", detail: "Il pasto non esiste più." }), { status: 404 })
+          );
+        }
+        if (path.includes("/meals/m1")) {
+          reads += 1;
+          return Promise.resolve(
+            reads > 1
+              ? new Response(JSON.stringify({ detail: "Il pasto non esiste più." }), { status: 404 })
+              : new Response(JSON.stringify(MEAL), { status: 200 })
+          );
+        }
+        return Promise.resolve(new Response("[]", { status: 200 }));
+      })
+    );
+    const client = createTestQueryClient();
+    renderNew(client);
+    const titolo = await screen.findByDisplayValue("Frittata");
+    await userEvent.clear(titolo);
+    await userEvent.type(titolo, "Frittata di zucchine");
+    await userEvent.type(screen.getByLabelText(/Procedimento/), "Sbatti le uova.");
+    // il fuoco torna alla finestra: il pasto si rilegge e non c'è più
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["meals", "meal", "m1"] });
+    });
+    await waitFor(() => expect(client.getQueryState(["meals", "meal", "m1"])?.status).toBe("error"));
+    expect(screen.getByDisplayValue("Frittata di zucchine")).toBeInTheDocument();
+    expect(screen.queryByText("Il pasto non si carica.")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Salva la ricetta" }));
+    expect(await screen.findByText("Il pasto non esiste più.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salva nel ricettario" })).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Frittata di zucchine")).toBeInTheDocument();
   });
 });
