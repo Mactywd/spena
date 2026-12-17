@@ -362,7 +362,12 @@ against the SDK's real message types. Spec:
   too now, and the `PUT` refuses an old version of the recipe (409 `recipe_changed`, the
   form offers «Salva comunque la mia» / «Ricarica la ricetta»). A recipe written by
   hand while Claude's arrives is not lost: the form offers to save it in the recipe
-  book.
+  book. When it replaces Claude's untouched recipe instead, the ingredients only
+  Claude's version used are deleted, and «Annulla» brings them back with the same ids,
+  together with times, photo, category and cost (`recipe_changes.replaced`). An edit
+  form, once built, is never unmounted by a background read: the `PUT` with the
+  version is the check, and a recipe deleted meanwhile answers 409 `recipe_archived`,
+  which the form turns into «Ripristina e salva la mia».
 
   A response that cannot be verified against the real registry is never applied — the
   term stays in the queue. Specs are
