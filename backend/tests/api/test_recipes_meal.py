@@ -844,9 +844,10 @@ async def test_la_sostituzione_toglie_gli_ingredienti_di_claude_rimasti_senza_us
 ):
     meal = await _pasto(db_session)
     _, spinaci_id = await _della_coda_con_spinaci(db_session, meal, pasta)
+    corpo = _corpo(pasta, "Pasta a mano", meal_id=str(meal.id))
     display_name = (await _ingrediente(db_session, spinaci_id)).display_name
 
-    r = await logged_client.post(R, json=_corpo(pasta, "Pasta a mano", meal_id=str(meal.id)))
+    r = await logged_client.post(R, json=corpo)
 
     assert r.status_code == 201, r.text
     assert await _ingrediente(db_session, spinaci_id) is None
@@ -897,7 +898,7 @@ async def test_annulla_della_sostituzione_rimette_gli_ingredienti_tolti(
     meal = await _pasto(db_session)
     meal_id = meal.id
     coda, spinaci_id = await _della_coda_con_spinaci(db_session, meal, pasta)
-    coda_id = coda.id
+    coda_id, recipe_id = coda.id, coda.recipe_id
     await db_session.execute(
         update(Ingredient).where(Ingredient.id == spinaci_id).values(emoji="🥬")
     )
@@ -907,7 +908,7 @@ async def test_annulla_della_sostituzione_rimette_gli_ingredienti_tolti(
     com_era = (prima.name, prima.display_name, prima.category, prima.emoji)
     righe_della_coda = {
         (ri.ingredient_id, ri.role, ri.quantity_text, ri.note)
-        for ri in (await get_recipe(db_session, coda.recipe_id)).ingredients
+        for ri in (await get_recipe(db_session, recipe_id)).ingredients
     }
     r = await logged_client.post(R, json=_corpo(pasta, "Pasta a mano", meal_id=str(meal_id)))
     assert r.status_code == 201, r.text
@@ -927,7 +928,8 @@ async def test_annulla_della_sostituzione_rimette_gli_ingredienti_tolti(
         )
     ).all()
     assert [tuple(a) for a in alias] == [("spinacini", "manual")]
-    ricetta = await get_recipe(db_session, coda.recipe_id)
+    db_session.expire_all()
+    ricetta = await get_recipe(db_session, recipe_id)
     assert ricetta.title == "Pasta della coda"
     assert {
         (ri.ingredient_id, ri.role, ri.quantity_text, ri.note) for ri in ricetta.ingredients

@@ -19,7 +19,10 @@ TEST_DATABASE_URL = os.environ.get(
 SERVER, _, TEST_DB = TEST_DATABASE_URL.rpartition("/")
 SCRATCH_DB = f"{TEST_DB}_migrazione_0029"
 
-RICETTA = "INSERT INTO recipes (id, title, instructions, source) VALUES (:id, 'Pasta', 'Cuoci.', 'manual')"
+RICETTA = (
+    "INSERT INTO recipes (id, title, instructions, source) "
+    "VALUES (:id, 'Pasta', 'Cuoci.', 'manual')"
+)
 PASTO = (
     "INSERT INTO meals (id, day, slot, dish, away, status, created_at, updated_at) "
     "VALUES (:id, :day, 'lunch', 'Pasta', false, 'official', now(), now())"
