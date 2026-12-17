@@ -9,15 +9,13 @@ Su un database suo, con i dati committati, come `test_meal_lock.py`, da cui veng
 
 import asyncio
 import json
-from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import func, select
 
 from app.db.models.ingredient import IngredientAlias, IngredientCategory
 from app.db.models.recipe_import import GIALLOZAFFERANO, ImportTerm, TermDecision
-from app.repositories.imports import lock_term
-from app.repositories.ingredients import create_ingredient, remember_alias
+from app.repositories.ingredients import create_ingredient
 from app.services.recipe_import.decide import decide_terms
 from app.services.recipe_import.manual import ManualDecision, decide_by_hand
 from db.test_meal_lock import _aspetta, _client, maker  # noqa: F401 (`maker` è una fixture)
@@ -111,19 +109,13 @@ async def test_un_termine_deciso_a_mano_durante_il_giro_dell_ai_resta_della_pers
 
 async def test_la_decisione_a_mano_aspetta_il_giro_dell_ai_e_poi_si_rifiuta(maker, monkeypatch):
     pasta_id, _, speck_id = await _coda(maker)
+    finto = ScriptedLlm({"Speck": llm_map("pasta")})
 
     async with _client(maker, monkeypatch) as c, maker() as a:
-        term = await lock_term(a, speck_id)
-        assert term is not None
-        # come lo scrive la passata dell'AI
-        term.decision = TermDecision.MAPPED
-        term.ingredient_id = pasta_id
-        term.created_ingredient = False
-        term.role_override = None
-        term.decided_by = "ai"
-        term.decided_at = datetime.now(UTC)
-        await remember_alias(a, pasta_id, term.display_name)
-        await a.flush()
+        # la passata vera dell'AI: scrive la decisione col lucchetto e non committa
+        speck = await a.get(ImportTerm, speck_id)
+        esito = await decide_terms(a, [speck], client=finto)
+        assert esito.applied == 1
 
         mano = asyncio.create_task(
             c.post(f"/api/v1/imports/terms/{speck_id}/decision", json={"action": "ignore"})
