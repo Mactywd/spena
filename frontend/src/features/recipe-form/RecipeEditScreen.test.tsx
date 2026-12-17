@@ -511,12 +511,15 @@ describe("la modifica di una ricetta (R10 §6.2)", () => {
   describe("la ricetta eliminata a modulo aperto", () => {
     const ELIMINATA = "Questa ricetta è stata eliminata: ripristinala prima di modificarla.";
 
-    function eliminata(opts: { open?: Partial<RecipeDetail>; put?: Partial<RecipeDetail>; patch?: number } = {}) {
+    function eliminata(
+      opts: { open?: Partial<RecipeDetail>; put?: Partial<RecipeDetail>; patch?: number; restoredPut?: number } = {}
+    ) {
       return stubFetch((path, init) => {
         if (init?.method === "PATCH") return opts.patch ? [{ detail: "boom" }, opts.patch] : [DETAIL, 200];
         if (init?.method === "PUT") {
           const sent = JSON.parse(String(init.body));
           if (sent.expected_version) return [{ code: "recipe_archived", detail: ELIMINATA }, 409];
+          if (opts.restoredPut) return [{ detail: "boom" }, opts.restoredPut];
           return [{ ...DETAIL, title: sent.title, ...opts.put }, 200];
         }
         if (path.endsWith("/recipes/r1")) return [{ ...DETAIL, ...opts.open }, 200];
@@ -600,6 +603,21 @@ describe("la modifica di una ricetta (R10 §6.2)", () => {
 
       expect(await screen.findByText(/Non sono riuscito a completare l'operazione/)).toBeInTheDocument();
       expect(spy.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1);
+      expect(screen.getByDisplayValue("Pasta al pomodoro fresco")).toBeInTheDocument();
+    });
+
+    it("ripristinata ma la PUT fallisce: l'avviso dell'eliminata se ne va, resta l'errore e il testo", async () => {
+      const spy = eliminata({ restoredPut: 500 });
+      renderEdit();
+      await salvaScrivendo();
+      await userEvent.click(await screen.findByRole("button", { name: "Ripristina e salva la mia" }));
+
+      expect(
+        await screen.findByText("Non sono riuscito a completare l'operazione. Il modulo è com'era: riprova.")
+      ).toBeInTheDocument();
+      expect(spy.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);
+      expect(screen.queryByText(ELIMINATA)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Ripristina e salva la mia" })).toBeNull();
       expect(screen.getByDisplayValue("Pasta al pomodoro fresco")).toBeInTheDocument();
     });
 
