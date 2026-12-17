@@ -70,7 +70,10 @@ class Ingredient(UUIDMixin, TimestampMixin, Base):
     # (l'AI lo chiederà), `""` deciso «nessuna», altrimenti una voce di
     # `INGREDIENT_EMOJI`. Chi la scrive passa da `canonical_emoji`
     # (`app/domain/emoji.py`, dove i tre stati sono spiegati): oggi
-    # `registry.set_ingredient_emoji` e `services/ingredient_emoji.py`, nessun altro.
+    # `registry.set_ingredient_emoji` e `services/ingredient_emoji.py`. In più «Annulla»
+    # di una sostituzione a mano (`undo_recipe_change` in `services/meal_recipes.py`) la
+    # riscrive quando ricrea un ingrediente tolto, copiando il valore che aveva. Nessun
+    # altro.
     emoji: Mapped[str | None] = mapped_column(String(EMOJI_MAX_LENGTH), nullable=True)
 
     aliases: Mapped[list["IngredientAlias"]] = relationship(
