@@ -937,6 +937,38 @@ async def test_annulla_della_sostituzione_rimette_gli_ingredienti_tolti(
     assert await change_is_undoable(db_session, await db_session.get(RecipeChange, coda_id))
 
 
+async def test_annulla_non_ricrea_un_alias_che_intanto_e_di_un_altro_ingrediente(
+    logged_client, db_session, pasta
+):
+    meal = await _pasto(db_session)
+    meal_id = meal.id
+    _, spinaci_id = await _della_coda_con_spinaci(db_session, meal, pasta)
+    await add_alias(db_session, spinaci_id, "spinacini", source="manual")
+    await db_session.commit()
+    r = await logged_client.post(R, json=_corpo(pasta, "Pasta a mano", meal_id=str(meal_id)))
+    assert r.status_code == 201, r.text
+    change_id = r.json()["undo_change_id"]
+    # tolto «spinaci novelli», «spinacini» passa a un altro ingrediente
+    altro = await create_ingredient(
+        db_session, "spinaci", "Spinaci", IngredientCategory.VERDURA
+    )
+    altro_id = altro.id
+    await add_alias(db_session, altro_id, "spinacini", source="manual")
+    await db_session.commit()
+
+    r = await logged_client.post(_annulla(meal_id, change_id))
+
+    assert r.status_code == 200, r.text
+    db_session.expire_all()
+    assert await db_session.get(Ingredient, spinaci_id) is not None
+    alias = (
+        await db_session.execute(
+            select(IngredientAlias.ingredient_id).where(IngredientAlias.alias == "spinacini")
+        )
+    ).scalars().all()
+    assert alias == [altro_id]
+
+
 async def test_annulla_della_sostituzione_rimette_tempi_foto_reparto_e_costo(
     logged_client, db_session, pasta
 ):

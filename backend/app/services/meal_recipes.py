@@ -548,9 +548,10 @@ async def undo_recipe_change(session: AsyncSession, change: RecipeChange) -> Non
     intanto è di un altro rifiuta tutto (`INGREDIENT_GONE_MESSAGE`): la ricetta a mano resta,
     e si corregge dal modulo. Poi, nel SAVEPOINT e in quest'ordine:
 
-    1. si ricreano gli ingredienti tolti, con i loro alias e **con lo stesso id**: le righe
-       della versione di prima li indicano per id, e solo così la ricetta torna uguale
-       all'istantanea di Claude, che torna annullabile e «intatta» (decisione 9);
+    1. si ricreano gli ingredienti tolti, con i loro alias (non quelli che intanto sono di
+       un altro ingrediente) e **con lo stesso id**: le righe della versione di prima li
+       indicano per id, e solo così la ricetta torna uguale all'istantanea di Claude, che
+       torna annullabile e «intatta» (decisione 9);
     2. si scrive la versione di prima, come sempre, e reparto, costo, tempi e foto di
        prima (`replaced.outside`, decisione 8);
     3. per ultimi, si tolgono gli ingredienti creati da questa modifica se nient'altro li
@@ -593,6 +594,20 @@ async def undo_recipe_change(session: AsyncSession, change: RecipeChange) -> Non
                 raise ChangeRefusal(ChangeRefusalCode.STALE, INGREDIENT_GONE_MESSAGE)
             to_recreate.append(photo)
     recreated = {uuid.UUID(photo["id"]) for photo in to_recreate}
+    # un alias che intanto è passato a un altro ingrediente resta suo: la regola di
+    # `remember_alias`, un alias su un ingrediente solo, o l'autocomplete dà due risposte
+    wanted_aliases = {a["alias"] for photo in to_recreate for a in photo["aliases"]}
+    taken_aliases = (
+        set(
+            (
+                await session.execute(
+                    select(IngredientAlias.alias).where(IngredientAlias.alias.in_(wanted_aliases))
+                )
+            ).scalars()
+        )
+        if wanted_aliases
+        else set()
+    )
 
     if before.recipe is not None:
         wanted = {line.ingredient_id for line in before.recipe.lines} - recreated
@@ -615,6 +630,7 @@ async def undo_recipe_change(session: AsyncSession, change: RecipeChange) -> Non
                     aliases=[
                         IngredientAlias(alias=a["alias"], source=a["source"])
                         for a in photo["aliases"]
+                        if a["alias"] not in taken_aliases
                     ],
                 )
                 for photo in to_recreate
