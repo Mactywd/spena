@@ -147,3 +147,103 @@ test("una ricetta si modifica e diventa cucinabile, si elimina e torna; a 375px 
     await page.request.patch(`/api/v1/recipes/${ricettaId}`, { data: { archived: true } });
   }
 });
+
+/**
+ * Una ricetta eliminata a modulo aperto non fa perdere il testo (piano
+ * 2026-12-14-ricette-senza-lavoro-perso): il `PUT` risponde 409 `recipe_archived`, il
+ * modulo offre «Ripristina e salva la mia». La ricetta si crea qui, come nella prova
+ * di sopra, e in fondo si elimina: il seme resta com'era.
+ */
+async function ricettaPerLaModifica(page: Page, titolo: string): Promise<string> {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/");
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Entra", exact: true }).click();
+  await expect(page.getByLabel("Aggiungi alla lista")).toBeVisible();
+  const cetriolo = await ingrediente(page, "cetriolo");
+  const creata = await page.request.post("/api/v1/recipes", {
+    data: {
+      title: titolo, instructions: "1. Taglia.", servings: 2, source: "manual",
+      ingredients: [{ ingredient_id: cetriolo.id, role: "primary", quantity_text: "1" }],
+    },
+  });
+  expect(creata.ok()).toBe(true);
+  return ((await creata.json()) as { id: string }).id;
+}
+
+test("una ricetta eliminata a modulo aperto si ripristina col tuo testo", async ({ page }) => {
+  const titolo = `Ripristino e2e ${Date.now()}`;
+  const nuovo = `${titolo} cambiata`;
+  const ricettaId = await ricettaPerLaModifica(page, titolo);
+  try {
+    await page.goto(`/ricette/${ricettaId}/modifica`);
+    await page.getByLabel("Titolo").fill(nuovo);
+    const eliminata = await page.request.patch(`/api/v1/recipes/${ricettaId}`, {
+      data: { archived: true },
+    });
+    expect(eliminata.ok()).toBe(true);
+
+    await page.getByRole("button", { name: "Salva le modifiche" }).click();
+    await expect(
+      page.getByText("Quello che hai scritto non è perso: ripristinala e salva la tua versione.")
+    ).toBeVisible();
+    const ripristina = page.getByRole("button", { name: "Ripristina e salva la mia" });
+    await expect(ripristina).toBeVisible();
+    await expect(page.getByRole("link", { name: "Vai alla ricetta" })).toBeVisible();
+    // il testo scritto è ancora nel campo
+    await expect(page.getByLabel("Titolo")).toHaveValue(nuovo);
+
+    await ripristina.click();
+    await expect(page).toHaveURL(new RegExp(`/ricette/${ricettaId}$`));
+    await expect(page.getByRole("heading", { name: nuovo })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Ripristinata e salvata." })).toBeVisible();
+    const dettaglio = (await (await page.request.get(`/api/v1/recipes/${ricettaId}`)).json()) as {
+      title: string;
+      archived_at?: string | null;
+    };
+    expect(dettaglio.title).toBe(nuovo);
+    expect(dettaglio.archived_at ?? null).toBeNull();
+  } finally {
+    await page.request.patch(`/api/v1/recipes/${ricettaId}`, { data: { archived: true } });
+  }
+});
+
+test("senza rete al rientro il modulo resta", async ({ page }) => {
+  const titolo = `Offline e2e ${Date.now()}`;
+  const scritto = `${titolo} scritto a mano`;
+  const ricettaId = await ricettaPerLaModifica(page, titolo);
+  try {
+    await page.goto(`/ricette/${ricettaId}/modifica`);
+    const campo = page.getByLabel("Titolo");
+    await expect(campo).toHaveValue(titolo);
+    await campo.fill(scritto);
+
+    // `setOffline` da solo non basta: con `navigator.onLine` falso react-query mette la
+    // lettura in pausa e non parte nessuna richiesta. La rete che manca al rientro si fa
+    // con la richiesta che cade, e con il contesto offline, come al telefono
+    let fallite = 0;
+    const rotta = new RegExp(`/api/v1/recipes/${ricettaId}(\\?.*)?$`);
+    await page.route(rotta, async (route) => {
+      fallite += 1;
+      await route.abort("internetdisconnected");
+    });
+    await page.context().setOffline(true);
+    try {
+      // il ritorno alla pagina: react-query rilegge sul `visibilitychange`
+      await page.evaluate(
+        "window.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus'))"
+      );
+      await page.context().setOffline(false);
+      await page.waitForTimeout(1000);
+      // la rilettura è partita e ha fallito, altrimenti la prova non prova niente
+      expect(fallite, "la rilettura non è partita").toBeGreaterThan(0);
+      await expect(campo).toHaveValue(scritto);
+      await expect(page.getByText("Non sono riuscito a caricare questa ricetta.")).toHaveCount(0);
+    } finally {
+      await page.context().setOffline(false);
+      await page.unroute(rotta);
+    }
+  } finally {
+    await page.request.patch(`/api/v1/recipes/${ricettaId}`, { data: { archived: true } });
+  }
+});
