@@ -352,8 +352,9 @@ async def collapse_creates(
 
     `deadline_at` (l'ora del ciclo di eventi) limita la sola chiamata, non la ricerca dei
     vicini: una lettura cancellata a metà lascerebbe la sessione rotta. Allo scadere è
-    come il guasto: le proposte tornano come sono arrivate, e senza spesa, perché di
-    una chiamata interrotta non si sa l'uso.
+    come il guasto: le proposte tornano come sono arrivate, con la spesa fallita e senza
+    costo, perché la chiamata è partita e forse è pagata (decisione 7 del piano
+    2026-12-14). Con la scadenza già passata la chiamata non parte, e non c'è spesa.
     """
     from app.repositories.ingredients import search_ingredients
 
@@ -379,6 +380,12 @@ async def collapse_creates(
         ensure_ascii=False,
     )
 
+    if deadline_at is not None and asyncio.get_running_loop().time() >= deadline_at:
+        # il tempo è finito prima di cominciare: niente chiamata, invece di una che parte
+        # e si cancella subito
+        logger.warning("scadenza prima del collasso: le proposte restano separate")
+        return list(proposals), None
+
     try:
         async with asyncio.timeout_at(deadline_at):
             esito = await complete_json(
@@ -391,8 +398,9 @@ async def collapse_creates(
                 client=client,
             )
     except TimeoutError:
+        # partita e fermata: forse pagata, e la riga la conta senza costo (decisione 7)
         logger.warning("scadenza del collasso: le proposte restano separate")
-        return list(proposals), None
+        return list(proposals), Spesa(LlmCallSite.TERM_COLLAPSE, LlmUsage(), ok=False)
     except LlmUnavailable as exc:
         return list(proposals), Spesa(LlmCallSite.TERM_COLLAPSE, exc.usage, ok=False)
 
@@ -510,8 +518,9 @@ async def decide_terms(
 
     `ask_deadline_seconds` è il tempo delle **domande**, e solo loro: allo scadere quelle
     ancora in volo si cancellano, quelle non partite non partono, e i loro termini
-    restano in coda (`Decided.timed_out`). Le risposte arrivate si tengono, e il
-    collasso e le scritture vengono dopo, come senza scadenza. Si può cancellare a metà
+    restano in coda (`Decided.timed_out`). Ognuna di quelle in volo ha la sua riga di
+    spesa, fallita e senza costo; quelle mai partite no. Le risposte arrivate si tengono,
+    e il collasso e le scritture vengono dopo, come senza scadenza. Si può cancellare a metà
     perché le domande non scrivono: tutto quel che tocca il database sta nella passata
     sequenziale più sotto. `None`, per i comandi, è nessuna scadenza.
 
@@ -559,6 +568,13 @@ async def decide_terms(
                 return None
             try:
                 answer = await decide_one(session, term, registry, client=api, profile=profile)
+            except asyncio.CancelledError:
+                # fermata dalla scadenza dopo essere partita: forse pagata, e la riga la
+                # conta come le altre fallite, senza costo (decisione 7 del piano
+                # 2026-12-14). Una domanda cancellata mentre aspetta il semaforo non è
+                # una chiamata, e da qui non passa
+                spese.append(Spesa(LlmCallSite.TERM_DECISION, LlmUsage(), ok=False))
+                raise
             except LlmUnavailable as exc:
                 spese.append(Spesa(LlmCallSite.TERM_DECISION, exc.usage, ok=False))
                 if exc.terminal and stopped is None:
@@ -622,7 +638,9 @@ async def decide_terms(
                 else:
                     await wave(terms[1:])
         except TimeoutError:
-            pass  # chi non ha risposto resta in coda: si conta qui sotto
+            # chi non ha risposto resta in coda, e si conta qui sotto; la spesa delle
+            # domande partite l'ha già raccolta `ask`
+            pass
         # `tasks` segue l'ordine di `terms`; i termini oltre la sua lunghezza non sono
         # mai partiti. Un task cancellato e un termine mai chiesto sono la stessa cosa:
         # senza risposta per il tempo, e in coda.

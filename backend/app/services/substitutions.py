@@ -280,6 +280,11 @@ async def decide_pair(
                 ingredient.name, ingredient.id, context, food, api, profile=profile
             )
     except TimeoutError:
+        # partita e fermata dalla scadenza: forse pagata, e la riga la conta come le altre
+        # fallite, senza costo (decisione 7 del piano 2026-12-14)
+        await record_llm_call(
+            session, call_site=LlmCallSite.INGREDIENT_SUBSTITUTES, usage=LlmUsage(), ok=False
+        )
         return PairOutcome(failed=True, notice=TOO_SLOW_NOTICE)
     except LlmUnavailable as exc:
         await record_llm_call(

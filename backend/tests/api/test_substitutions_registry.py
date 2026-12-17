@@ -210,3 +210,40 @@ async def test_chiedi_all_ai_rifiuta_un_non_alimentare(logged_client, burro, con
 async def test_chiedi_all_ai_un_ingrediente_che_non_c_e(logged_client, con_chiave):
     risposta = await logged_client.post(f"/api/v1/ingredients/{uuid.uuid4()}/substitutes/salato/ask")
     assert risposta.status_code == 404
+
+
+async def test_chiedi_all_ai_oltre_la_scadenza_lascia_la_strada_a_mano(
+    db_session, logged_client, burro, con_chiave, monkeypatch
+):
+    """Come in una ricetta: allo scadere della rotta la risposta è quella di un guasto,
+    con la sua frase, e la chiamata partita ha la sua riga, fallita e senza costo
+    (decisione 7 del piano 2026-12-14)."""
+    import asyncio
+
+    from app.core.config import get_settings
+    from app.services.substitutions import TOO_SLOW_NOTICE
+
+    class Lento(FakeLlm):
+        async def answer(self, body: dict) -> object:
+            await asyncio.sleep(30)
+            return await super().answer(body)
+
+    voci, _ = burro
+    # le impostazioni rifiutano una scadenza sotto il caso peggiore di una chiamata: qui
+    # si abbassa, per provare la scadenza in un secondo e non in un minuto e mezzo
+    monkeypatch.setattr("app.services.llm.profile_worst_seconds", lambda profile, settings: 0.5)
+    monkeypatch.setenv("LLM_SYNC_DEADLINE_SECONDS", "1.0")
+    get_settings.cache_clear()
+    finto = Lento({"esito": "sostituti", "sostituti": [{"nome": "margarina", "nota": ""}]})
+    monkeypatch.setattr("app.services.substitutions.open_client", lambda: finto)
+
+    risposta = await logged_client.post(_ask(voci))
+
+    assert risposta.status_code == 200
+    corpo = risposta.json()
+    assert (corpo["ai_failed"], corpo["ai_notice"]) == (True, TOO_SLOW_NOTICE)
+    assert corpo["contexts"][0]["verdict"] is None
+    righe = (
+        await db_session.execute(select(LlmCall.call_site, LlmCall.ok, LlmCall.cost_usd))
+    ).all()
+    assert [tuple(r) for r in righe] == [("ingredient_substitutes", False, None)]

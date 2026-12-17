@@ -181,7 +181,7 @@ async def test_sostituisci_usa_il_profilo_sincrono(
 
 
 async def test_sostituisci_oltre_la_scadenza_lascia_la_strada_a_mano(
-    logged_client, cucina, con_chiave, monkeypatch
+    db_session, logged_client, cucina, con_chiave, monkeypatch
 ):
     """Un `retry-after` lungo, o un modello lento: allo scadere della rotta la risposta
     è quella di un guasto, con la sua frase, e non un 504 di Nginx."""
@@ -208,6 +208,11 @@ async def test_sostituisci_oltre_la_scadenza_lascia_la_strada_a_mano(
     corpo = risposta.json()
     assert (corpo["verdict"], corpo["ai_failed"]) == (None, True)
     assert corpo["ai_notice"] == TOO_SLOW_NOTICE
+    # la chiamata è partita: la sua riga c'è, fallita e senza costo (decisione 7)
+    righe = (
+        await db_session.execute(select(LlmCall.call_site, LlmCall.ok, LlmCall.cost_usd))
+    ).all()
+    assert [tuple(r) for r in righe] == [("ingredient_substitutes", False, None)]
 
 
 async def test_ask_senza_ai_lascia_la_strada_a_mano(db_session, logged_client, cucina, monkeypatch):
