@@ -52,7 +52,7 @@ function EditForm({
   const [archived, setArchived] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
 
-  function saved(saved: RecipeDetail, text = "Salvata.") {
+  function saved(saved: RecipeDetail, { text = "Salvata.", restored = false } = {}) {
     // la risposta della PUT è la ricetta a 1×, la stessa della GET senza porzioni:
     // il dettaglio la mostra subito, e «Salvata.» non sta mai sopra la versione di
     // prima mentre la rilettura è in viaggio. Le altre chiavi (le porzioni, il
@@ -65,7 +65,7 @@ function EditForm({
     // dettaglio doveva leggere e poi pulire
     notice({ text });
     // se il pasto non c'è più (ripristino) si va alla ricetta, non a un pasto sparito
-    if (mealId && (text === "Salvata." || saved.meal?.id === mealId)) {
+    if (mealId && (!restored || saved.meal?.id === mealId)) {
       // da un pasto si torna al pasto, che mostra la ricetta cambiata
       void queryClient.invalidateQueries({ queryKey: ["meals"] });
       navigate(`/pasti/${mealId}`, { replace: true });
@@ -111,12 +111,13 @@ function EditForm({
       const done = await updateRecipe(recipe.id, recipeBody(values));
       const wasOut = (recipe.in_book ?? true) === false;
       const nowIn = (done.in_book ?? true) === true && (done.meal ?? null) === null;
-      saved(
-        done,
-        wasOut && nowIn
-          ? "Il suo pasto non c'è più: ripristinata e salvata nel ricettario."
-          : "Ripristinata e salvata."
-      );
+      saved(done, {
+        restored: true,
+        text:
+          wasOut && nowIn
+            ? "Il suo pasto non c'è più: ripristinata e salvata nel ricettario."
+            : "Ripristinata e salvata.",
+      });
     } catch {
       // ora non è più eliminata: il prossimo «Salva le modifiche» è il solito
       setArchived(null);
@@ -164,7 +165,8 @@ function EditForm({
             throw err;
           }
         }}
-        onSaved={saved}
+        // il salvataggio solito: niente ripristino, «Salvata.»
+        onSaved={(done) => saved(done)}
         submitLabel="Salva le modifiche"
       />
       {changed !== null && (
