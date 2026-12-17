@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { createTestQueryClient } from "../../test/queryClient";
 import { NoticeProvider } from "../../components/ui/NoticeProvider";
 import { MealRecipeNewScreen } from "./MealRecipeNewScreen";
+import { dishChatKey } from "../meal-chat/api";
 
 const MEAL = { id: "m1", dish: "Frittata", week: "2026-11-09", day: "2026-11-10", slot: "dinner" };
 
@@ -20,14 +21,15 @@ function stubFetch() {
   return spy;
 }
 
-function renderNew() {
+function renderNew(client = createTestQueryClient()) {
   return render(
-    <QueryClientProvider client={createTestQueryClient()}>
+    <QueryClientProvider client={client}>
       <NoticeProvider>
         <MemoryRouter initialEntries={["/pasti/m1/ricetta/nuova"]}>
           <Routes>
             <Route path="/pasti/:id/ricetta/nuova" element={<MealRecipeNewScreen />} />
             <Route path="/pasti/:id" element={<p>il pasto</p>} />
+            <Route path="/pasti" element={<p>i pasti</p>} />
             <Route path="/ricette/:rid" element={<p>la ricetta r9</p>} />
           </Routes>
         </MemoryRouter>
@@ -171,5 +173,79 @@ describe("la ricetta scritta per un pasto", () => {
     await saveReplacing();
     expect(screen.getByText("Salvata.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Annulla" })).not.toBeInTheDocument();
+  });
+  it("dopo Annulla la chat del piatto è quella che risponde il server", async () => {
+    const chat = { messages: [{ id: "a" }, { id: "b" }] };
+    stubReplace(new Response(JSON.stringify(chat), { status: 200 }));
+    const client = createTestQueryClient();
+    client.setQueryData(dishChatKey("m1"), { messages: [{ id: "a" }] });
+    renderNew(client);
+    await screen.findByDisplayValue("Frittata");
+    await userEvent.type(screen.getByLabelText(/Procedimento/), "Sbatti le uova.");
+    await userEvent.click(screen.getByRole("button", { name: "Salva la ricetta" }));
+    await screen.findByText("il pasto");
+    await userEvent.click(screen.getByRole("button", { name: "Annulla" }));
+    await screen.findByText("Rimessa la ricetta di Claude.");
+    expect(client.getQueryData(dishChatKey("m1"))).toEqual(chat);
+  });
+
+  it("salvata al posto di quella di Claude, la chat del piatto si rilegge", async () => {
+    stubReplace(null);
+    const client = createTestQueryClient();
+    client.setQueryData(dishChatKey("m1"), { messages: [] });
+    renderNew(client);
+    await screen.findByDisplayValue("Frittata");
+    await userEvent.type(screen.getByLabelText(/Procedimento/), "Sbatti le uova.");
+    await userEvent.click(screen.getByRole("button", { name: "Salva la ricetta" }));
+    await screen.findByText("il pasto");
+    expect(client.getQueryState(dishChatKey("m1"))?.isInvalidated).toBe(true);
+  });
+
+  function stubRefusal(status: number, code: string, detail: string) {
+    const posts: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: unknown, init?: RequestInit) => {
+        const path = String(url);
+        if (init?.method === "POST") {
+          posts.push(JSON.parse(String(init.body)));
+          if (posts.length === 1) {
+            return Promise.resolve(new Response(JSON.stringify({ code, detail }), { status }));
+          }
+          return Promise.resolve(new Response(JSON.stringify({ id: "r9" }), { status: 201 }));
+        }
+        if (path.includes("/meals/m1")) return Promise.resolve(new Response(JSON.stringify(MEAL), { status: 200 }));
+        return Promise.resolve(new Response("[]", { status: 200 }));
+      })
+    );
+    return posts;
+  }
+
+  const KEPT = "Quella che hai scritto non è persa: puoi salvarla nel ricettario.";
+
+  it("un pasto andato fuori casa intanto: quel che hai scritto va nel ricettario", async () => {
+    const posts = stubRefusal(409, "no_recipe_here", "Un pasto fuori casa non ha una ricetta.");
+    renderNew();
+    await screen.findByDisplayValue("Frittata");
+    await userEvent.type(screen.getByLabelText(/Procedimento/), "Sbatti le uova.");
+    await userEvent.click(screen.getByRole("button", { name: "Salva la ricetta" }));
+    expect(await screen.findByText("Un pasto fuori casa non ha una ricetta.")).toBeInTheDocument();
+    expect(screen.getByText(KEPT)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Torna al pasto" })).toHaveAttribute("href", "/pasti/m1");
+    await userEvent.click(screen.getByRole("button", { name: "Salva nel ricettario" }));
+    expect(await screen.findByText("la ricetta r9")).toBeInTheDocument();
+    expect(posts[1]).toEqual({ ...posts[0], meal_id: null, source: "manual" });
+  });
+
+  it("il pasto eliminato intanto", async () => {
+    stubRefusal(404, "meal_gone", "Il pasto non esiste più.");
+    renderNew();
+    await screen.findByDisplayValue("Frittata");
+    await userEvent.type(screen.getByLabelText(/Procedimento/), "Sbatti le uova.");
+    await userEvent.click(screen.getByRole("button", { name: "Salva la ricetta" }));
+    expect(await screen.findByText("Il pasto non esiste più.")).toBeInTheDocument();
+    expect(screen.getByText(KEPT)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Vai ai pasti" })).toHaveAttribute("href", "/pasti");
+    expect(screen.getByRole("button", { name: "Salva nel ricettario" })).toBeInTheDocument();
   });
 });
