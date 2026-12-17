@@ -234,9 +234,14 @@ test("senza rete al rientro il modulo resta", async ({ page }) => {
         "window.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus'))"
       );
       await page.context().setOffline(false);
-      await page.waitForTimeout(1000);
-      // la rilettura è partita e ha fallito, altrimenti la prova non prova niente
-      expect(fallite, "la rilettura non è partita").toBeGreaterThan(0);
+      // la query va in `error` solo dopo la terza richiesta caduta (la regola dei
+      // tentativi di produzione: 1 s, poi 2 s): prima di allora anche il codice vecchio
+      // teneva il modulo, e la prova non proverebbe niente
+      await expect
+        .poll(() => fallite, { message: "la rilettura non è fallita tre volte", timeout: 10_000 })
+        .toBeGreaterThanOrEqual(3);
+      // il tempo che l'errore arrivi alla schermata
+      await page.waitForTimeout(500);
       await expect(campo).toHaveValue(scritto);
       await expect(page.getByText("Non sono riuscito a caricare questa ricetta.")).toHaveCount(0);
     } finally {
