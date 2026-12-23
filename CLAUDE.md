@@ -4,17 +4,17 @@ Shopping list, pantry tracking, and recipe suggestions for a single user. The v1
 goal is one closed loop: write the list → unpack the shopping into the pantry →
 cook a recipe → whatever ran out goes back on the list.
 
-**Read these before touching anything:**
+**Where the background is, when a task needs it:**
 
 - `docs/superpowers/specs/2026-09-11-spena-design.md` — the design, in Italian. It
-  is the authority on scope and on the two founding decisions below.
-- `docs/superpowers/plans/2026-09-11-spena-v1.md` — the 24-task implementation
-  plan, in Italian, test-first with exact file paths and code per step.
+  is the authority on scope and on the two founding decisions below: read it before
+  a change that touches either.
+- `docs/superpowers/plans/2026-09-11-spena-v1.md` — the v1 plan, in Italian. Very
+  long: search it for the task that explains the code you are changing.
 
-**Status: v1 is implemented.** All 24 tasks of the plan are done on branch
-`v1-foundations`. The plan stays as the record of why the code looks the way it
-does; the code is now the authority on what it does. `README.md` covers running,
-testing and deploying.
+**Status: v1 is in production**, developed on `master`. The plan is the record of why
+the v1 code looks the way it does; the code is the authority on what it does.
+`README.md` covers running, testing and deploying.
 
 Eight things reviews here kept rediscovering, written down so the next person does
 not pay for them again:
@@ -89,15 +89,12 @@ not pay for them again:
 **1. No quantities, in the pantry.** The pantry does not know amounts or units. An
 ingredient is `available`, `low`, or `finished`. This is deliberate, not an omission:
 it removes unit conversion and the daily upkeep that makes apps like this get
-abandoned. `pantry_items.fill_percent` (0–100, nullable) is not an exception: it was
-a slider *position* — no unit, nothing to convert — and since T3's first screen
-(2026-09-28) no client writes it any more: the pantry's three notches send `status`
-directly, and `set_status` clears the column. It stays in the schema, nullable, with
-its CHECK and its place in `PantryItemOut`; the `PATCH` path that wrote it
-(`set_fill`) was removed on 2026-09-29, so nothing writes it now, and a `PATCH`
-carrying only `fill_percent` is answered 400. `status_for_fill` stays in `rules.py`
-with its tests and no production caller. The
-three statuses stay the only truth the rest of the app reasons on. The reasoning is
+abandoned. `pantry_items.fill_percent` (0–100, nullable) is not an exception: it is an
+unused column that held a slider *position*, with no unit and nothing to convert. No
+client or route writes a value to it: the pantry's three notches send `status`,
+`set_status` clears the column, and a `PATCH` carrying only `fill_percent` is answered
+400. `status_for_fill` is in `rules.py` with its tests and no production caller. The
+three statuses are the only truth the rest of the app reasons on. The reasoning is
 in the note under D1 of `docs/prossimi-passi.md`; read it before citing this column
 as a precedent. Nor is `pantry_items.note` an exception, though Mattia writes counts
 in it (2026-12-12: hold «pere» down, type «4», the row reads «Pere (4)»): it is free
@@ -119,9 +116,10 @@ before the number moved to the line's `note` (`clean_dose`, run by the import an
 pair is what a rescale reads, and a line the parser could not fill — `q.b.` foremost
 — simply does not scale, declared as such rather than guessed. **The pantry keeps
 the rule whole on amounts**: no quantities and no units there, which is where the rule
-bought what it was meant to buy. Nutrition still cannot be derived from what a
-recipe's quantities say, let alone from stock levels — that needs the grams-per-unit
-work of S4 too — which is why nutrition tracking is phase 3 on its own track.
+bought what it was meant to buy. A recipe's nutrients are computed from its structured
+quantities, the ingredient's CIQUAL food and the grams per unit
+(`backend/app/domain/recipe_nutrition.py`), and the lines that cannot be counted are
+declared. They are never derived from stock levels.
 
 The pantry does carry one date, and it is the only other bend (decided 2026-09-20 as
 D5, built 2026-09-21): `pantry_items.expires_on`, a nullable `DATE` on the pantry item
@@ -358,8 +356,8 @@ against the SDK's real message types. Spec:
   `docs/superpowers/specs/2026-11-12-pasti-claude-design.md` §5.2, §6.2.
   Every write of a meal's recipe that races with the queue — the queue, the dish chat,
   the manual save, «Annulla» — takes the meal row first (`lock_meal`,
-  `SELECT … FOR UPDATE`); the edit (`PUT /recipes/{id}`) and the recipe's `PATCH` take it
-  too now, and the `PUT` refuses an old version of the recipe (409 `recipe_changed`, the
+  `SELECT … FOR UPDATE`); so do the edit (`PUT /recipes/{id}`) and the recipe's `PATCH`,
+  and the `PUT` refuses an old version of the recipe (409 `recipe_changed`, the
   form offers «Salva comunque la mia» / «Ricarica la ricetta»). A recipe written by
   hand while Claude's arrives is not lost: the form offers to save it in the recipe
   book. When it replaces Claude's untouched recipe instead, the ingredients only
@@ -378,22 +376,21 @@ against the SDK's real message types. Spec:
 
 ## Roadmap beyond v1
 
-Phase 2 was three things; bulk import of an external recipe dataset is done, so
-what remains is receipt scanning and nutrient estimation from a label photo.
-Phase 3 adds the food diary and micronutrients. Phase 4 adds the suggestion
-engine. Two footings for phase 3 are already in place: the `cooking_events`
-table exists with no consumer precisely so it has a history to build on, and
-`products.nutrients` is already populated from Open Food Facts. Details are in
-§4 of the spec.
+§4 of the design spec has the original phases; what was built since, and what is
+open, is in `next-steps.md`. The `cooking_events` table records every cooking and no
+screen reads it yet: it is the history a food diary would build on, so keep writing it
+and keep its links to the recipes.
 
 **`next-steps.md`, at the root, is the single list of what is open** (since
 2026-09-29): one line per item with its state — `idea`, `tbd`, `pronto`,
-`in corso`, `fatto`, `bloccato` — for a day/night cycle. By day, items are
+`in corso`, `fatto`, `bloccato`, `parcheggiato` (decided not to do now, with the
+reason) — for a day/night cycle. By day, items are
 clarified with Mattia and get a plan in `docs/superpowers/plans/`; only a plan
 with no open TBD makes an item `pronto`. By night, `pronto` plans are built
 autonomously on `night/<slug>` branches, with a report in `docs/night-reports/`:
 no merge, push or deploy without Mattia. `docs/prossimi-passi.md` stays as the
 archive of the reasoning — each line of `next-steps.md` points to its section
-there ([S3], [Parte X]). Read both before starting anything new, and keep
+there ([S3], [Parte X]). Before starting something new, read the open items of
+`next-steps.md` and only the sections of the archive that your item cites. Keep
 `next-steps.md` current: anything noticed in passing goes in as `idea` or `tbd`
 instead of being done out of scope.
