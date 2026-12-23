@@ -17,9 +17,7 @@ Il repo è pubblico: qui non vanno dati di produzione.
 _(niente)_
 
 ## Da approfondire (giorno)
-
-- [tbd] P3 · «Alimenti da controllare» dice troppo: ammettere in `CHECKED_GROUPS` i gruppi giusti visti in produzione (pasta sfoglia e simili nei cereali; tofu, tempeh, soia, arachidi e farina di ceci nei legumi; avocado, platano, canditi e succhi nella frutta; latte di cocco e brodi nelle bevande; lardo e strutto nella carne) — TBD: il via di Mattia [S4]
-
+_Niente (2026-12-23): le idee dei tre rami di dicembre sono fra i parcheggiati (Spena va bene così com'è, Mattia)._
 
 ## Bloccati
 _(niente)_
@@ -83,6 +81,7 @@ _Voci che si è deciso di non fare adesso, ciascuna col motivo (sezione nata il 
 _(niente)_
 
 ## Fatti (recenti)
+- [fatto] 2026-12-23 · «Alimenti da controllare» non segnala più gli abbinamenti giusti (avocado, tofu, pasta sfoglia…): `CHECKED_GROUPS` allargata sulle scelte vere, da 37 segnalazioni a 13; restano gli errori veri e quelli di «aides culinaires» e «plats composés», che non si distinguono [S4] → `fix/alimenti-da-controllare`, unito su `master` e in produzione dal 2026-12-23
 - [fatto] 2026-12-23 · Le vitamine A ed E caricate in produzione (`load_ciqual`, conti uguali agli attesi) [S4]
 - [fatto] 2026-12-23 · La pulizia delle dosi in produzione, col via di Mattia: `clean_doses --anche-inattive` dopo la prova (nessuna dose letta peggio, nessun peso a mano perso), poi `decide_grams` (prima, sul server `~/spena-prima-delle-letture-20261223-1152.sql.gz`) [S4, Parte X]
 - [fatto] 2026-12-23 · La revisione dei tre rami delle notti del 14 e del 17 dicembre: uniti su `master` e in produzione; un bug corretto (gli ingredienti con un lavoro fatto a mano non si tolgono nella sostituzione). Sull'unione: pytest 2782, vitest 1868, e2e 152 più 1 saltata (prima della migrazione `0029`, sul server `~/spena-prima-0029-20261223-1136.sql.gz`)
