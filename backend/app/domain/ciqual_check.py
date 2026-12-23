@@ -10,8 +10,10 @@ controllo direbbe solo rumore.
 `group_fr` di un alimento è il sottogruppo CIQUAL (il gruppo, se il sottogruppo manca),
 col nome del file del 2025 ridotto a spazi singoli: `normalize_group`. Un sottogruppo può
 stare in più reparti. Quelli che non si attribuiscono a un reparto senza indovinare
-(«plats composés», «sauces», «soupes», «ingrédients pour végétariens»…) restano fuori da
-ogni insieme: per quel reparto direbbero «da controllare» di un alimento che può andar bene.
+(«plats composés», «sauces», «soupes», «aides culinaires»…) restano fuori da ogni insieme:
+per quel reparto dicono «da controllare» anche di un alimento che può andar bene (il latte di
+cocco), ma sono gli stessi gruppi degli errori veri (il brodo coi valori del dado). La tabella
+è stata allargata il 2026-12-23 sulle scelte vere: quasi tutte le segnalazioni erano giuste.
 
 Limite noto: il controllo prende gli errori fra reparti, non quelli dentro un reparto.
 «oeufs» sta in «latticini», quindi «uova» scelte come «Lait entier» (gruppo «laits», pure
@@ -30,15 +32,25 @@ CHECKED_GROUPS: Mapping[str, frozenset[str]] = {
             "légumineuses",
             "herbes",
             "algues",
+            "condiments",  # i sott'aceti
         }
     ),
-    "frutta": frozenset({"fruits", "fruits à coque et graines oléagineuses"}),
+    "frutta": frozenset(
+        {
+            "fruits",
+            "fruits à coque et graines oléagineuses",
+            "légumes",  # avocado e platano
+            "confiseries non chocolatées",  # i canditi
+            "boissons sans alcool",  # i succhi
+        }
+    ),
     "carne": frozenset(
         {
             "viandes crues",
             "viandes cuites",
             "charcuteries et alternatives végétales",
             "autres produits à base de viande",
+            "autres matières grasses",  # lardo e strutto
         }
     ),
     "pesce": frozenset(
@@ -67,10 +79,29 @@ CHECKED_GROUPS: Mapping[str, frozenset[str]] = {
             "farines",
             "céréales de petit-déjeuner",
             "barres céréalières",
+            "pâtes à tarte",  # sfoglia, brisée, fillo, pasta per pizza
+            "viennoiseries",
+            "biscuits sucrés",
+            "biscuits apéritifs",
         }
     ),
-    "legumi": frozenset({"légumineuses", "légumes"}),
-    "bevande": frozenset({"boissons sans alcool", "boisson alcoolisées", "eaux"}),
+    "legumi": frozenset(
+        {
+            "légumineuses",
+            "légumes",
+            "ingrédients pour végétariens",  # tofu e tempeh
+            "fruits à coque et graines oléagineuses",  # soia e arachidi
+            "farines",  # la farina di ceci
+        }
+    ),
+    "bevande": frozenset(
+        {
+            "boissons sans alcool",
+            "boisson alcoolisées",
+            "eaux",
+            "ingrédients pour végétariens",  # la panna di soia
+        }
+    ),
 }
 
 
