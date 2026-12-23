@@ -16,8 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.ingredient import Ingredient, IngredientAlias, IngredientCategory
 from app.db.models.meal import Meal
+from app.db.models.nutrition import IngredientNutrition, IngredientUnitGrams
 from app.db.models.recipe import Recipe, RecipeSource
 from app.db.models.recipe_change import RecipeChange
+from app.db.models.substitution import IngredientSubstitution, SubstitutionOption
 from app.domain.recipe_changes import (
     LineSnapshot,
     MealSnapshot,
@@ -506,6 +508,31 @@ async def _ingredient_photo(session: AsyncSession, ingredient: Ingredient) -> di
     }
 
 
+async def _has_work_to_keep(session: AsyncSession, ingredient_id: uuid.UUID) -> bool:
+    """Vero se cancellare l'ingrediente porterebbe via in CASCADE qualcosa che «Annulla» non
+    rimette e che nessun comando rifà: un valore, un peso o dei sostituti decisi a mano, o il
+    suo posto fra i sostituti di un altro ingrediente (di chiunque sia la risposta). Quelli
+    decisi dall'AI su di lui non contano: si rifanno (decisione 9 del piano 2026-12-14)."""
+    for query in (
+        select(IngredientNutrition.ingredient_id).where(
+            IngredientNutrition.ingredient_id == ingredient_id,
+            IngredientNutrition.decided_by == "human",
+        ),
+        select(IngredientUnitGrams.id).where(
+            IngredientUnitGrams.ingredient_id == ingredient_id,
+            IngredientUnitGrams.decided_by == "human",
+        ),
+        select(IngredientSubstitution.id).where(
+            IngredientSubstitution.ingredient_id == ingredient_id,
+            IngredientSubstitution.decided_by == "human",
+        ),
+        select(SubstitutionOption.id).where(SubstitutionOption.substitute_id == ingredient_id),
+    ):
+        if (await session.scalars(query.limit(1))).first() is not None:
+            return True
+    return False
+
+
 async def finish_replacement(
     session: AsyncSession,
     *,
@@ -519,7 +546,8 @@ async def finish_replacement(
     col pasto ancora bloccato da quella. Salva reparto, costo, tempi e foto di Claude
     (`outside`), poi `apply_form` scrive quelli del modulo. Poi toglie gli ingredienti che
     la ricetta di Claude aveva creato (`ai_change`) e che nient'altro usa: le righe a mano
-    sono già scritte, quindi uno che la ricetta a mano usa resta. Le fotografie di quelli
+    sono già scritte, quindi uno che la ricetta a mano usa resta; resta anche uno che ha un
+    lavoro da non perdere (`_has_work_to_keep`). Le fotografie di quelli
     tolti e `outside` vanno in `change.replaced`, per «Annulla». Fa `flush`, mai `commit`.
     """
     recipe = await get_recipe(session, change.recipe_id)
@@ -529,7 +557,7 @@ async def finish_replacement(
     removed: list[dict[str, Any]] = []
     for raw_id in ai_change.created_ingredient_ids:
         ingredient = await session.get(Ingredient, uuid.UUID(raw_id))
-        if ingredient is None:
+        if ingredient is None or await _has_work_to_keep(session, ingredient.id):
             continue
         photo = await _ingredient_photo(session, ingredient)
         if await delete_ingredient_if_unused(session, ingredient.id):

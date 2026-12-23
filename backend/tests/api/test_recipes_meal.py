@@ -8,8 +8,10 @@ import pytest_asyncio
 from sqlalchemy import func, select, update
 
 from app.db.models.ingredient import Ingredient, IngredientAlias, IngredientCategory
+from app.db.models.nutrition import IngredientNutrition, IngredientUnitGrams
 from app.db.models.recipe import Recipe
 from app.db.models.recipe_change import RecipeChange
+from app.db.models.substitution import IngredientSubstitution, SubstitutionOption
 from app.domain.meals import MealSlot, MealStatus
 from app.repositories.ingredients import add_alias, create_ingredient, find_by_name
 from app.repositories.pantry import add_pantry_item
@@ -890,6 +892,59 @@ async def test_la_sostituzione_tiene_un_ingrediente_di_claude_che_altro_usa(
     assert await _ingrediente(db_session, spinaci_id) is not None
     modifica = await _modifica(db_session, r.json()["undo_change_id"])
     assert modifica.replaced["removed_ingredients"] == []
+
+
+@pytest.mark.parametrize(
+    "lavoro", ["valori", "peso", "sostituti", "sostituto di un altro"]
+)
+async def test_la_sostituzione_tiene_un_ingrediente_di_claude_con_un_lavoro_che_si_perderebbe(
+    logged_client, db_session, pasta, lavoro
+):
+    # queste righe se ne vanno in CASCADE con l'ingrediente, e «Annulla» non le rimette
+    meal = await _pasto(db_session)
+    _, spinaci_id = await _della_coda_con_spinaci(db_session, meal, pasta)
+    if lavoro == "valori":
+        riga = IngredientNutrition(ingredient_id=spinaci_id, ciqual_code=None, decided_by="human")
+    elif lavoro == "peso":
+        riga = IngredientUnitGrams(
+            ingredient_id=spinaci_id, unit_id=None, grams=30, decided_by="human"
+        )
+    elif lavoro == "sostituti":
+        riga = IngredientSubstitution(
+            ingredient_id=spinaci_id, context="salato", verdict="omit", decided_by="human"
+        )
+    else:
+        # anche decisa dall'AI: è la risposta di un altro ingrediente
+        riga = IngredientSubstitution(
+            ingredient_id=pasta.id, context="salato", verdict="substitutes", decided_by="ai",
+            options=[SubstitutionOption(substitute_id=spinaci_id, position=0)],
+        )
+    db_session.add(riga)
+    await db_session.commit()
+
+    r = await logged_client.post(R, json=_corpo(pasta, "Pasta a mano", meal_id=str(meal.id)))
+
+    assert r.status_code == 201, r.text
+    assert await _ingrediente(db_session, spinaci_id) is not None
+    modifica = await _modifica(db_session, r.json()["undo_change_id"])
+    assert modifica.replaced["removed_ingredients"] == []
+
+
+async def test_la_sostituzione_toglie_un_ingrediente_con_i_soli_valori_dell_ai(
+    logged_client, db_session, pasta
+):
+    # decisione 9 del piano: quelli dell'AI si rifanno con un comando, non tengono niente
+    meal = await _pasto(db_session)
+    _, spinaci_id = await _della_coda_con_spinaci(db_session, meal, pasta)
+    db_session.add(
+        IngredientNutrition(ingredient_id=spinaci_id, ciqual_code=None, decided_by="ai")
+    )
+    await db_session.commit()
+
+    r = await logged_client.post(R, json=_corpo(pasta, "Pasta a mano", meal_id=str(meal.id)))
+
+    assert r.status_code == 201, r.text
+    assert await _ingrediente(db_session, spinaci_id) is None
 
 
 async def test_annulla_della_sostituzione_rimette_gli_ingredienti_tolti(
