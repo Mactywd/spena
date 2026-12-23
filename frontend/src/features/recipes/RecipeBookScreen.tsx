@@ -267,10 +267,12 @@ export function RecipeBookScreen() {
   const totalIsLowerBound = lastPage?.totalIsLowerBound ?? false;
   // Una chiave nuova (una ricerca diversa) non ha dati: se fallisce, l'errore resta
   // pieno. Una rilettura fallita (per esempio dopo un'invalidazione) ha già le righe:
-  // restano a video, con un avviso sopra. L'errore di una pagina successiva non è
-  // né l'uno né l'altro: `isRefetchError` lo esclude da sé.
-  const searchFailed = isLoadingError;
-  const refreshFailed = isRefetchError;
+  // restano a video, con un avviso sopra. Se le righe sono zero non c'è niente da
+  // tenere, e «Nessuna ricetta» dopo un errore non si sa: l'errore è pieno anche lì.
+  // L'errore di una pagina successiva non è né l'uno né l'altro: `isRefetchError`
+  // lo esclude da sé, e quella pagina ha righe.
+  const searchFailed = isLoadingError || (isRefetchError && recipes.length === 0);
+  const refreshFailed = isRefetchError && recipes.length > 0;
 
   // le categorie presenti, non tutte quelle possibili: un filtro che offre voci
   // vuote porta a una schermata vuota

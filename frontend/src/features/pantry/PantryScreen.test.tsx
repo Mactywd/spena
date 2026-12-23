@@ -268,6 +268,7 @@ describe("PantryScreen", () => {
     expect(await screen.findByText("Non sono riuscito a mettere Mela in dispensa.")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Riprova" }));
     expect(await screen.findByText("In dispensa: Mela")).toBeDefined();
+    expect(screen.queryByText("Riprovo a mettere Mela in dispensa…")).toBeNull();
     expect(screen.getByRole("button", { name: "Annulla" })).toBeDefined();
     const bodies = spy.mock.calls
       .filter(([, init]) => init?.method === "POST")
@@ -275,6 +276,85 @@ describe("PantryScreen", () => {
     expect(bodies).toHaveLength(2);
     expect(bodies[0].expires_on).toBe("2026-10-20");
     expect(bodies[1]).toEqual(bodies[0]);
+  });
+
+  it("il «Riprova» dell'ingresso perso dice che sta riprovando, e un secondo errore resta", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let releaseSecond: () => void = () => {};
+    const gateSecond = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    let posts = 0;
+    const spy = vi.fn((url: unknown, init?: RequestInit) => {
+      const path = String(url);
+      if (init?.method === "POST") {
+        posts += 1;
+        const fail = () => new Response(JSON.stringify({ detail: "no" }), { status: 500 });
+        return (posts === 1 ? gate : gateSecond).then(fail);
+      }
+      const body = path.includes("/shopping-list") ? [] : path.includes("/ingredients") ? [MELA] : ITEMS;
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    });
+    vi.stubGlobal("fetch", spy);
+    renderScreen();
+    await screen.findByText("Total 0%");
+    fireEvent.change(screen.getByLabelText("Cerca o aggiungi in dispensa"), { target: { value: "mel" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aggiungi in dispensa" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Mela" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Metti in dispensa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chiudi l'aggiunta" }));
+    release();
+    expect(await screen.findByText("Non sono riuscito a mettere Mela in dispensa.")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Chiudi l'avviso" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Riprova" }));
+    expect(await screen.findByText("Riprovo a mettere Mela in dispensa…")).toBeDefined();
+    releaseSecond();
+    expect(await screen.findByText("Non sono riuscito a mettere Mela in dispensa.")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Riprova" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Chiudi l'avviso" })).toBeDefined();
+  });
+
+  it("dal +, «Cambia» mentre entra: la voce entra, il pannello si chiude e l'avviso lo dice", async () => {
+    const created = { ...ITEMS[2], id: "p9" };
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let added = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: unknown, init?: RequestInit) => {
+        const path = String(url);
+        if (init?.method === "POST") {
+          return gate.then(() => {
+            added = true;
+            return new Response(JSON.stringify(created), { status: 201 });
+          });
+        }
+        const body = path.includes("/shopping-list")
+          ? []
+          : path.includes("/ingredients")
+            ? [MELA]
+            : added
+              ? [...ITEMS, created]
+              : ITEMS;
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+      })
+    );
+    renderScreen();
+    await screen.findByText("Total 0%");
+    fireEvent.change(screen.getByLabelText("Cerca o aggiungi in dispensa"), { target: { value: "mel" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aggiungi in dispensa" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Mela" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Metti in dispensa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cambia: Mela" }));
+    release();
+    expect(await screen.findByText("In dispensa: Mela")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Annulla" })).toBeDefined();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Chiudi l'aggiunta" })).toBeNull());
   });
 
   it("un'aggiunta rifiutata lo dice nella scheda dell'aggiunta, che resta aperta", async () => {
@@ -1520,6 +1600,63 @@ describe("PantryScreen, la serie della scansione (S3, S14, S15, 2026-11-18)", ()
     expect(spy.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(true);
     await userEvent.type(screen.getByLabelText("Codice a barre"), "52010{Enter}");
     expect(await screen.findByText(NOTA)).toBeDefined();
+  });
+
+  it("il «Riprova» di un «Annulla» d'ingresso fallito dice che sta riprovando, e l'errore resta", async () => {
+    const base = serieFinta(ITEMS, [P9], undefined);
+    let patches = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const spy = vi.fn((url: unknown, init?: RequestInit) => {
+      if (init?.method !== "PATCH") return base(url, init);
+      patches += 1;
+      const fail = () => new Response(JSON.stringify({ detail: "no" }), { status: 500 });
+      return patches === 1 ? Promise.resolve(fail()) : gate.then(fail);
+    });
+    vi.stubGlobal("fetch", spy);
+    renderScreen();
+    await scansiona();
+    await leggi("52010");
+    await screen.findByRole("heading", { name: "Codice a barre" });
+    const avviso = (await screen.findByText("In dispensa: Fage Total 0%", { exact: false })).closest(
+      '[role="status"]'
+    ) as HTMLElement;
+    fireEvent.click(within(avviso).getByRole("button", { name: "Annulla" }));
+    expect(await screen.findByText("Non sono riuscito a togliere Fage Total 0% dalla dispensa.")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Chiudi l'avviso" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Riprova" }));
+    expect(await screen.findByText("Riprovo a togliere Fage Total 0% dalla dispensa…")).toBeDefined();
+    release();
+    expect(await screen.findByText("Non sono riuscito a togliere Fage Total 0% dalla dispensa.")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Chiudi l'avviso" })).toBeDefined();
+  });
+
+  it("un «Annulla» d'ingresso riprovato che riesce lo dice, al posto di «Riprovo…»", async () => {
+    const base = serieFinta(ITEMS, [P9], undefined);
+    let patches = 0;
+    const spy = vi.fn((url: unknown, init?: RequestInit) => {
+      if (init?.method !== "PATCH") return base(url, init);
+      patches += 1;
+      return Promise.resolve(
+        patches === 1
+          ? new Response(JSON.stringify({ detail: "no" }), { status: 500 })
+          : new Response(JSON.stringify(P9), { status: 200 })
+      );
+    });
+    vi.stubGlobal("fetch", spy);
+    renderScreen();
+    await scansiona();
+    await leggi("52010");
+    await screen.findByRole("heading", { name: "Codice a barre" });
+    const avviso = (await screen.findByText("In dispensa: Fage Total 0%", { exact: false })).closest(
+      '[role="status"]'
+    ) as HTMLElement;
+    fireEvent.click(within(avviso).getByRole("button", { name: "Annulla" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Riprova" }));
+    expect(await screen.findByText("Tolto dalla dispensa: Fage Total 0%")).toBeDefined();
+    expect(screen.queryByText("Riprovo a togliere Fage Total 0% dalla dispensa…")).toBeNull();
   });
 
   it("in serie la riga nuova non va in vista, basta l'avviso; chiuso il pannello va in vista l'ultima entrata", async () => {

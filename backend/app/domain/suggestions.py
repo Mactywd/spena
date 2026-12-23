@@ -25,12 +25,22 @@ FUZZY_FLOOR = 0.30
 FOLD_FROM = "àáâäèéêëìíîïòóôöùúûüçñ'’-"
 FOLD_TO = "aaaaeeeeiiiioooouuuucn   "
 
+# Ogni spazio che `str.isspace()` riconosce (25 caratteri): è l'elenco che `split()` usa in
+# `fold_for_match`, e che il lato database riduce con una classe esplicita (`\s` di Postgres
+# fuori dall'ASCII dipende dalla localizzazione). `test_gli_spazi_della_piega_sono_quelli_di_python`
+# lo tiene uguale a Python. Scritti con le sequenze di escape, mai a mano: sono invisibili.
+FOLD_SPACES = (
+    "\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"
+)
+
 _FOLD_TABLE = str.maketrans(FOLD_FROM, FOLD_TO)
 
 
 def fold_for_match(text: str) -> str:
     """Il testo cercato come lo confronta il riscontro: senza accenti, con apostrofi e
-    trattini diventati spazi, e gli spazi ridotti a uno. Prima si normalizza in NFC, così
+    trattini diventati spazi, e ogni spazio (`FOLD_SPACES`) ridotto a uno. Prima si normalizza in NFC, così
     una lettera con l'accento scomposto si piega come quella composta. Riceve testo già in minuscolo,
     come i nomi e gli alias dell'anagrafica."""
     return " ".join(unicodedata.normalize("NFC", text).translate(_FOLD_TABLE).split())

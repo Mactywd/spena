@@ -67,6 +67,9 @@ async function nonScorreDiLato(page: Page, schermata: string) {
 test("le dosi dell'import si puliscono: la prova non salva, la scrittura sì, la nota sotto il nome e la dose che si riscala", async ({
   page,
 }) => {
+  // due chiamate alla CLI col `docker exec` (circa 6 s l'una), e la macchina che fa girare
+  // l'e2e insieme ad altro: da sola la prova sta sotto i 20 s
+  test.setTimeout(60_000);
   await entra(page);
   const parmigiano = await ingrediente(page, "parmigiano");
   const farro = await ingrediente(page, "farro");
@@ -118,8 +121,7 @@ test("le dosi dell'import si puliscono: la prova non salva, la scrittura sì, la
     await expect(riga(page, "burro")).toContainText("15 g + q.b.");
     await expect(riga(page, "sale")).toContainText("q.b.");
 
-    // rilanciato, il comando non trova più niente da pulire
-    expect(pulisciDosi("--dry-run")).toContain("Ripulite: 0.");
+    // rilanciato non cambia niente: lo prova `tests/test_clean_doses_cli.py::test_rilanciato_non_cambia_niente`, su Postgres vero
   } finally {
     const tolta = await page.request.patch(`/api/v1/recipes/${id}`, { data: { archived: true } });
     expect.soft(tolta.ok(), `pulizia: la ricetta ${id} non si è eliminata`).toBe(true);

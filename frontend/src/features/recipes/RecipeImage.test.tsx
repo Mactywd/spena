@@ -41,4 +41,27 @@ describe("RecipeImage", () => {
     const foto = screen.getByRole("img", { name: "Amatriciana" });
     expect(foto.getAttribute("src")).toBe("https://esempio.invalid/buona.jpg");
   });
+
+  it("con la cornice, una foto che non carica porta via anche la cornice e mostra il ripiego", () => {
+    const { container } = render(
+      <RecipeImage
+        url="https://esempio.invalid/rotta.jpg"
+        alt="Carbonara"
+        frameClassName="cornice"
+        fallback={<span>niente</span>}
+      />
+    );
+    const cornice = container.querySelector(".cornice");
+    expect(cornice).not.toBeNull();
+    expect(cornice?.querySelector("img")).not.toBeNull();
+
+    fireEvent.error(screen.getByRole("img", { name: "Carbonara" }));
+    expect(container.querySelector(".cornice")).toBeNull();
+    expect(screen.getByText("niente")).toBeInTheDocument();
+  });
+
+  it("senza indirizzo mostra il ripiego", () => {
+    render(<RecipeImage url={null} alt="Carbonara" fallback={<span>niente</span>} />);
+    expect(screen.getByText("niente")).toBeInTheDocument();
+  });
 });

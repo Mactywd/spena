@@ -1,6 +1,12 @@
 import { createContext, useContext } from "react";
 
-export type NoticeInput = { text: string; action?: { label: string; onClick: () => void } };
+/** `sticky`: resta finché non si tocca la sua azione o la ✕, o finché un avviso nuovo non
+ * prende il suo posto. Solo per un errore che, sparito, nessuna schermata direbbe più. */
+export type NoticeInput = {
+  text: string;
+  action?: { label: string; onClick: () => void };
+  sticky?: boolean;
+};
 
 /** Quanto resta a video un avviso. Sei secondi, come la lapide di prima: abbastanza
  * per leggere e toccare «Annulla» con una mano sola. */

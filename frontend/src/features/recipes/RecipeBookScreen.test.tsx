@@ -394,6 +394,28 @@ describe("RecipeBookScreen", () => {
     expect(screen.getByText("Pasta all'aglio")).toBeDefined();
   });
 
+  it("una rilettura fallita su un elenco vuoto è l'errore pieno, non «qui sotto»", async () => {
+    let giu = false;
+    stubRoutedFetch((path) => {
+      if (path.includes("/recipes/search?"))
+        return giu ? [{ detail: "giù" }, 500] : [[], 200, { "X-Total-Count": "0" }];
+      return CODA_CON_CATEGORIE(path);
+    });
+    const { client } = renderScreen();
+    expect(await screen.findByRole("heading", { name: "Nessuna ricetta" })).toBeDefined();
+
+    giu = true;
+    await client.invalidateQueries({ queryKey: ["recipes"] });
+
+    expect(await screen.findByText("Non sono riuscito a cercare nel ricettario.")).toBeDefined();
+    expect(screen.queryByText(/qui sotto/)).toBeNull();
+    expect(screen.queryByText("Nessuna ricetta")).toBeNull();
+
+    giu = false;
+    await userEvent.click(screen.getByRole("button", { name: "Riprova" }));
+    expect(await screen.findByRole("heading", { name: "Nessuna ricetta" })).toBeDefined();
+  });
+
   it("una ricerca fallita offre «Riprova», che riprova davvero", async () => {
     let giu = true;
     stubRoutedFetch((path) => {

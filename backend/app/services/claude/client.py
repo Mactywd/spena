@@ -278,8 +278,12 @@ class SdkClaudeClient:
                 system_prompt=system_prompt, tools=tools, effort=effort, max_turns=max_turns
             )
             # `aclosing`: un `async for` non chiude il generatore interno quando chi legge
-            # esce (PEP 533). Senza, la `query()` dell'SDK, e il processo del CLI, si
-            # chiuderebbero al garbage collector, in un altro task.
+            # esce (PEP 533). Con `aclosing`, uscire dal giro chiude subito, in questo task,
+            # la `query()` dell'SDK: ma è il primo di tre generatori (`query` →
+            # `process_query` → `_process_query_inner`, che chiude il CLI). Gli altri due li
+            # chiude il finalizzatore dei generatori di asyncio, in un task suo, appena
+            # restano senza riferimenti. Nel server il ciclo resta vivo e quel task finisce;
+            # dove il ciclo si chiude subito dopo, va aspettato: lo fa `check_claude._prova`.
             async with contextlib.aclosing(query(prompt=prompt, options=options)) as messages:
                 async for message in messages:
                     for event in translate(message, state):

@@ -365,13 +365,13 @@ export function RecipeForm({
       {values.imageUrl !== null && (
         <div className="flex items-center gap-3 text-sm">
           {!values.removeImage && (
-            <div className="relative size-16 shrink-0 overflow-hidden rounded-card bg-card ring-1 ring-line ring-inset">
-              <RecipeImage
-                url={values.imageUrl}
-                alt="La foto della ricetta"
-                className="absolute inset-0 size-full object-cover"
-              />
-            </div>
+            <RecipeImage
+              url={values.imageUrl}
+              alt="La foto della ricetta"
+              frameClassName="relative size-16 shrink-0 overflow-hidden rounded-card bg-card ring-1 ring-line ring-inset"
+              className="absolute inset-0 size-full object-cover"
+              fallback={<span className="min-w-0 flex-1 text-ink-soft">La foto non si carica.</span>}
+            />
           )}
           {values.removeImage ? (
             <>

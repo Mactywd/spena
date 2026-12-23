@@ -227,17 +227,23 @@ export function PantryScreen() {
 
   // L'annulla di un ingresso: archivia la voce appena creata, come la ✕ di una riga.
   // Vive nell'avviso, che è dell'app: se fallisce, un avviso nuovo lo dice e offre di
-  // riprovare — la voce è in dispensa davvero, e perderla qui sarebbe il vicolo cieco
-  function undoEntry(created: PantryItem, label: string) {
+  // riprovare — la voce è in dispensa davvero, e perderla qui sarebbe il vicolo cieco.
+  // L'errore resta finché non lo si tocca (`sticky`), e «Riprova» (`retry`) prima dice che
+  // sta riprovando: l'avviso sparito e tornato uguale non si distinguerebbe da un tocco perso
+  function undoEntry(created: PantryItem, label: string, retry = false) {
+    if (retry) notice({ text: `Riprovo a togliere ${label} dalla dispensa…` });
     patchPantryItem(created.id, { archived: true }).then(
       () => {
         setUndoneEntryIds((prev) => new Set(prev).add(created.id));
         queryClient.invalidateQueries({ queryKey: ["pantry"] });
+        // il «Riprovo…» non deve restare dopo che la voce è uscita: il risultato lo sostituisce
+        if (retry) notice({ text: `Tolto dalla dispensa: ${label}` });
       },
       () =>
         notice({
           text: `Non sono riuscito a togliere ${label} dalla dispensa.`,
-          action: { label: "Riprova", onClick: () => undoEntry(created, label) },
+          action: { label: "Riprova", onClick: () => undoEntry(created, label, true) },
+          sticky: true,
         })
     );
   }
@@ -283,10 +289,13 @@ export function PantryScreen() {
     notice({
       text: `Non sono riuscito a mettere ${entryLabel(choice)} in dispensa.`,
       action: { label: "Riprova", onClick: () => retryEntry(choice, expiresOn) },
+      // nessuna riga lo dice: se sparisse col tempo, la voce persa non la saprebbe nessuno
+      sticky: true,
     });
   }
 
   function retryEntry(choice: EntryChoice, expiresOn: string | null) {
+    notice({ text: `Riprovo a mettere ${entryLabel(choice)} in dispensa…` });
     addPantryItem(entryBody(choice, expiresOn)).then(
       (created) => afterEntryRef.current(created, entryLabel(choice)),
       () => lostEntry(choice, expiresOn)

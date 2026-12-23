@@ -91,4 +91,59 @@ describe("NoticeProvider", () => {
     act(() => vi.advanceTimersByTime(1000));
     expect(screen.queryByText("secondo")).toBeNull();
   });
+
+  it("un avviso che resta non se ne va col tempo, e non ha la barra", () => {
+    const { container } = render(
+      <NoticeProvider>
+        <Trigger notice={{ text: "perso", sticky: true }} />
+      </NoticeProvider>
+    );
+    fireEvent.click(screen.getByText("mostra"));
+    act(() => vi.advanceTimersByTime(NOTICE_MS * 3));
+    expect(screen.getByText("perso")).toBeInTheDocument();
+    expect(container.ownerDocument.querySelector(".notice-timer")).toBeNull();
+  });
+
+  it("la ✕ chiude l'avviso che resta", () => {
+    render(
+      <NoticeProvider>
+        <Trigger notice={{ text: "perso", sticky: true }} />
+      </NoticeProvider>
+    );
+    fireEvent.click(screen.getByText("mostra"));
+    fireEvent.click(screen.getByRole("button", { name: "Chiudi l'avviso" }));
+    expect(screen.queryByText("perso")).toBeNull();
+  });
+
+  it("un avviso nuovo prende il posto anche di quello che resta", () => {
+    function Two() {
+      const show = useNotice();
+      return (
+        <>
+          <button onClick={() => show({ text: "fisso", sticky: true })}>uno</button>
+          <button onClick={() => show({ text: "secondo" })}>due</button>
+        </>
+      );
+    }
+    render(
+      <NoticeProvider>
+        <Two />
+      </NoticeProvider>
+    );
+    fireEvent.click(screen.getByText("uno"));
+    fireEvent.click(screen.getByText("due"));
+    expect(screen.queryByText("fisso")).toBeNull();
+    expect(screen.getByText("secondo")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Chiudi l'avviso" })).toBeNull();
+  });
+
+  it("un avviso normale non ha la ✕", () => {
+    render(
+      <NoticeProvider>
+        <Trigger notice={{ text: "normale" }} />
+      </NoticeProvider>
+    );
+    fireEvent.click(screen.getByText("mostra"));
+    expect(screen.queryByRole("button", { name: "Chiudi l'avviso" })).toBeNull();
+  });
 });
