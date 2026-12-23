@@ -20,11 +20,14 @@ from sqlalchemy import select, update
 from app.cli.clean_doses import Cleaned, Sample, clean_doses, main, report
 from app.cli.reparse_quantities import reparse
 from app.db.models.ingredient import Ingredient, IngredientCategory
+from app.db.models.nutrition import IngredientUnitGrams
 from app.db.models.recipe import Recipe, RecipeIngredient
 from app.db.models.unit import Unit
 from app.domain.quantities import DoseShape
 from app.repositories.ingredients import create_ingredient
 from app.repositories.recipes import create_recipe
+from app.repositories.units import ensure_unit
+from app.services.unit_grams import WeightNote, apply_ai_grams, resolve_pair_unit, set_grams
 
 
 async def _unita(db_session, key: str) -> Unit:
@@ -253,13 +256,214 @@ def test_il_resoconto_dice_i_conti_e_il_campione():
         "  numero nel nome, ora nella nota: 1",
         "  nota e q.b.: 0",
         "Dosi lette: 4 prima, 9 dopo; 2 lette diverse da prima.",
+        "Letture cambiate: 0.",
         "Unità nuove: nessuna.",
         "Unità tolte, nessuna riga le usa più: mesi.",
         "Unità senza righe tenute, perché canoniche di un'altra: intera.",
         "Unità già senza righe prima, lasciate: cchiaio.",
+        "Pesi tolti con le unità: nessuno.",
+        "Pesi dell'AI tolti, la loro coppia non ha più righe: nessuno.",
+        "Pesi a mano senza più righe, lasciati (si tolgono in Anagrafica, «Pesi per unità»): nessuno.",
         "Campione:",
         "  [numero nel nome, ora nella nota] «36 mesi⏎50⏎g» → «50 g», nota «36 mesi»",
     ]
+
+
+# Le letture che il parser di prima dava a righe senza la forma dell'import, e che il parser
+# di oggi legge diverse: «di» come unità, la gradazione come dose (piano 2026-12-14).
+_LETTURE_DI_PRIMA = [
+    ("1/4 di una tazza", "0.25", "di"),
+    ("95% 400 g", "95", None),
+    ("96° 1 l", "96", None),
+    ("40% 700 g", "40", None),
+    ("3 di cui 1 tuorlo", "3", "di"),
+]
+
+
+async def _per_riga(db_session) -> dict:
+    """id della riga → (ingrediente, testo, nota, valore, chiave dell'unità)."""
+    risultato = await db_session.execute(
+        select(
+            RecipeIngredient.id, Ingredient.name, RecipeIngredient.quantity_text,
+            RecipeIngredient.note, RecipeIngredient.quantity_value, Unit.key,
+        )
+        .join(Ingredient, Ingredient.id == RecipeIngredient.ingredient_id)
+        .outerjoin(Unit, Unit.id == RecipeIngredient.quantity_unit_id)
+    )
+    return {riga[0]: tuple(riga[1:]) for riga in risultato.all()}
+
+
+async def _pesi(db_session) -> set[tuple]:
+    risultato = await db_session.execute(
+        select(
+            Ingredient.name, IngredientUnitGrams.unit_id, IngredientUnitGrams.grams,
+            IngredientUnitGrams.decided_by,
+        ).join(Ingredient, Ingredient.id == IngredientUnitGrams.ingredient_id)
+    )
+    return {tuple(riga) for riga in risultato.all()}
+
+
+@pytest_asyncio.fixture
+async def letture(db_session):
+    ing = {}
+    for nome in ["aceto di mele", "alcol puro", "grappa", "uova", "zucchero"]:
+        ing[nome] = await create_ingredient(
+            db_session, name=nome, display_name=nome.capitalize(),
+            category=IngredientCategory.CEREALI,
+        )
+    await create_recipe(
+        db_session,
+        title="Dispensa", description=None, instructions="i", servings=4,
+        source="dataset", source_ref=None,
+        ingredients=[
+            (ing["aceto di mele"].id, "primary", "1/4 di una tazza", None),
+            (ing["alcol puro"].id, "primary", "95% 400 g", None),
+            (ing["grappa"].id, "primary", "40% 700 g", None),
+            (ing["uova"].id, "primary", "3 di cui 1 tuorlo", None),
+            # il testimone: letto bene prima e dopo
+            (ing["zucchero"].id, "primary", "2 cucchiai", None),
+        ],
+        embedding=None,
+    )
+    # un ingrediente compare una volta per ricetta: la seconda riga dell'alcol sta qui
+    await create_recipe(
+        db_session,
+        title="Liquore", description=None, instructions="i", servings=4,
+        source="dataset", source_ref=None,
+        ingredients=[(ing["alcol puro"].id, "primary", "96° 1 l", None)],
+        embedding=None,
+    )
+    di = await ensure_unit(db_session, "di")
+    righe = RecipeIngredient.__table__
+    for testo, valore, unita in _LETTURE_DI_PRIMA:
+        await db_session.execute(
+            update(righe)
+            .where(righe.c.quantity_text == testo)
+            .values(
+                quantity_value=Decimal(valore),
+                quantity_unit_id=di.id if unita == "di" else None,
+            )
+        )
+    cucchiai = (await _unita(db_session, "cucchiai")).id
+    sui_cucchiai, _, _ = await resolve_pair_unit(db_session, cucchiai)
+    await apply_ai_grams(db_session, ing["aceto di mele"].id, di.id, Decimal("15"))
+    await apply_ai_grams(db_session, ing["alcol puro"].id, None, Decimal("400"))
+    await set_grams(db_session, ing["grappa"].id, None, Decimal("700"))
+    await apply_ai_grams(db_session, ing["zucchero"].id, sui_cucchiai, Decimal("12"))
+    await db_session.flush()
+    return {"prima": await _per_riga(db_session), "cucchiai": sui_cucchiai}
+
+
+async def test_le_letture_sbagliate_si_rileggono_e_il_testo_resta(db_session, letture):
+    esito = await clean_doses(db_session)
+
+    dopo = await _per_riga(db_session)
+    prima = letture["prima"]
+    # il testo e la nota di ogni riga sono quelli di prima: cambia solo come si leggono
+    assert {id_: riga[:3] for id_, riga in dopo.items()} == {
+        id_: riga[:3] for id_, riga in prima.items()
+    }
+    letto = {testo: (valore, chiave) for _, testo, _, valore, chiave in dopo.values()}
+    assert letto == {
+        "1/4 di una tazza": (Decimal("0.25"), "tazza"),
+        "95% 400 g": (Decimal("400"), "g"),
+        "96° 1 l": (Decimal("1"), "l"),
+        "40% 700 g": (Decimal("700"), "g"),
+        "3 di cui 1 tuorlo": (Decimal("3"), None),
+        "2 cucchiai": (Decimal("2"), "cucchiai"),
+    }
+    zucchero = next(riga for riga in prima.values() if riga[0] == "zucchero")
+    assert letto["2 cucchiai"] == zucchero[3:]
+    assert "di" in esito.removed_units
+    assert "di" not in set((await db_session.execute(select(Unit.key))).scalars())
+    assert esito.reread_count == 5
+
+
+async def test_i_pesi_della_rilettura(db_session, letture):
+    esito = await clean_doses(db_session)
+
+    assert esito.weights_with_units == [WeightNote("aceto di mele", "di", Decimal("15"), "ai")]
+    assert esito.weights_dropped == [WeightNote("alcol puro", "pezzo", Decimal("400"), "ai")]
+    assert esito.weights_kept == [WeightNote("grappa", "pezzo", Decimal("700"), "human")]
+    # resta quello a mano, e quello dello zucchero, uguale; nessun altro
+    assert await _pesi(db_session) == {
+        ("grappa", None, Decimal("700"), "human"),
+        ("zucchero", letture["cucchiai"], Decimal("12"), "ai"),
+    }
+
+
+async def test_il_resoconto_dice_le_letture_e_i_pesi(db_session, letture):
+    righe = report(await clean_doses(db_session)).splitlines()
+
+    for attesa in [
+        "Letture cambiate: 5.",
+        "  aceto di mele: «1/4 di una tazza» 0,25 di → 0,25 tazza",
+        "  alcol puro: «95% 400 g» 95 senza unità → 400 g",
+        "  alcol puro: «96° 1 l» 96 senza unità → 1 l",
+        "  grappa: «40% 700 g» 40 senza unità → 700 g",
+        "  uova: «3 di cui 1 tuorlo» 3 di → 3 senza unità",
+        "Pesi tolti con le unità: aceto di mele · di 15 g (AI).",
+        "Pesi dell'AI tolti, la loro coppia non ha più righe: alcol puro · pezzo 400 g.",
+        "Pesi a mano senza più righe, lasciati (si tolgono in Anagrafica, «Pesi per unità»): "
+        "grappa · pezzo 700 g.",
+    ]:
+        assert attesa in righe
+    # le letture subito dopo il loro conto, ordinate per ingrediente e dose
+    inizio = righe.index("Letture cambiate: 5.")
+    assert righe[inizio - 1].startswith("Dosi lette: ")
+    assert righe[inizio + 1 : inizio + 6] == [
+        "  aceto di mele: «1/4 di una tazza» 0,25 di → 0,25 tazza",
+        "  alcol puro: «95% 400 g» 95 senza unità → 400 g",
+        "  alcol puro: «96° 1 l» 96 senza unità → 1 l",
+        "  grappa: «40% 700 g» 40 senza unità → 700 g",
+        "  uova: «3 di cui 1 tuorlo» 3 di → 3 senza unità",
+    ]
+    assert righe[inizio + 6].startswith("Unità nuove: ")
+
+
+async def test_oltre_trenta_letture_il_resoconto_le_conta(db_session):
+    voci = [
+        await create_ingredient(
+            db_session, name=f"voce {n:02d}", display_name=f"Voce {n:02d}",
+            category=IngredientCategory.CEREALI,
+        )
+        for n in range(32)
+    ]
+    lunga = await create_recipe(
+        db_session,
+        title="Lunga", description=None, instructions="i", servings=4,
+        source="dataset", source_ref=None,
+        ingredients=[(voce.id, "primary", f"{n + 1} g", None) for n, voce in enumerate(voci)],
+        embedding=None,
+    )
+    # il parser di prima non le leggeva
+    await db_session.execute(
+        update(RecipeIngredient.__table__)
+        .where(RecipeIngredient.__table__.c.recipe_id == lunga.id)
+        .values(quantity_value=None, quantity_unit_id=None)
+    )
+
+    esito = await clean_doses(db_session)
+    righe = report(esito).splitlines()
+
+    assert esito.reread_count == 32
+    assert len(esito.reread) == 30
+    assert "Letture cambiate: 32." in righe
+    assert "  voce 00: «1 g» non letta → 1 g" in righe
+    assert sum(1 for riga in righe if riga.startswith("  voce ")) == 30
+    assert "  … e altre 2." in righe
+
+
+async def test_rilanciato_sulle_letture_non_cambia_niente(db_session, letture):
+    await clean_doses(db_session)
+
+    secondo = await clean_doses(db_session)
+
+    assert secondo.reread_count == 0
+    assert secondo.reread == []
+    assert (secondo.weights_with_units, secondo.weights_dropped, secondo.weights_kept) == (
+        [], [], []
+    )
 
 
 def test_un_argomento_sconosciuto_esce_senza_toccare_niente():
@@ -267,4 +471,92 @@ def test_un_argomento_sconosciuto_esce_senza_toccare_niente():
     vera: argparse esce con 2 prima di aprire la sessione."""
     with pytest.raises(SystemExit) as uscita:
         asyncio.run(main(["--conferma"]))
+    assert uscita.value.code == 2
+
+
+@pytest_asyncio.fixture
+async def inattive(db_session):
+    """Tre unità senza righe: una sola, una canonica di un'unità che resta, una che punta
+    a una canonica con righe."""
+    ing = {}
+    for nome in ["pasta", "caramelle", "te", "fagioli"]:
+        ing[nome] = await create_ingredient(
+            db_session, name=nome, display_name=nome.capitalize(),
+            category=IngredientCategory.CEREALI,
+        )
+    await create_recipe(
+        db_session,
+        title="Dispensa", description=None, instructions="i", servings=2,
+        source="dataset", source_ref=None,
+        ingredients=[
+            (ing["pasta"].id, "primary", "2 scatole", None),
+            (ing["te"].id, "primary", "1 tazzina", None),
+            (ing["fagioli"].id, "primary", "100 g", None),
+        ],
+        embedding=None,
+    )
+    manciata = await ensure_unit(db_session, "manciata")
+    scatola = await ensure_unit(db_session, "scatola")
+    tazzine = await ensure_unit(db_session, "tazzine")
+    (await _unita(db_session, "scatole")).canonical_id = scatola.id
+    tazzine.canonical_id = (await _unita(db_session, "tazzina")).id
+    await apply_ai_grams(db_session, ing["caramelle"].id, manciata.id, Decimal("30"))
+    await db_session.flush()
+
+
+async def _chiavi(db_session) -> set[str]:
+    return set((await db_session.execute(select(Unit.key))).scalars())
+
+
+async def test_le_inattive_se_ne_vanno_con_il_flag(db_session, inattive):
+    esito = await clean_doses(db_session, include_idle=True)
+
+    chiavi = await _chiavi(db_session)
+    assert not {"manciata", "tazzine"} & chiavi
+    assert {"scatola", "scatole", "tazzina"} <= chiavi
+    assert esito.kept_units == ["scatola"]
+    assert esito.weights_with_units == [WeightNote("caramelle", "manciata", Decimal("30"), "ai")]
+    assert esito.idle_removed
+    assert "Unità già senza righe prima, tolte: manciata, tazzine." in report(esito)
+    assert not {"manciata", "tazzine"} & set(esito.removed_units)
+    riga_tolte = next(
+        riga for riga in report(esito).splitlines() if riga.startswith("Unità tolte, nessuna")
+    )
+    assert "manciata" not in riga_tolte and "tazzine" not in riga_tolte
+
+
+async def test_senza_il_flag_le_inattive_restano(db_session, inattive):
+    esito = await clean_doses(db_session)
+
+    assert {"manciata", "scatola", "tazzine"} <= await _chiavi(db_session)
+    assert not esito.idle_removed
+    assert {"manciata", "scatola", "tazzine"} <= set(esito.idle_units)
+    assert "Unità già senza righe prima, lasciate: " in report(esito)
+    assert "manciata" in report(esito).split("lasciate: ")[1].splitlines()[0]
+
+
+def test_il_flag_si_legge_da_riga_di_comando(monkeypatch):
+    """`--anche-inattive` è un flag vero; un refuso esce con 2 prima di toccare niente."""
+    visto = {}
+
+    class _Sessione:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def rollback(self):
+            pass
+
+    async def _finto(sessione, *, include_idle=False):
+        visto["include_idle"] = include_idle
+        return Cleaned()
+
+    monkeypatch.setattr("app.cli.clean_doses.SessionLocal", lambda: _Sessione())
+    monkeypatch.setattr("app.cli.clean_doses.clean_doses", _finto)
+    assert asyncio.run(main(["--dry-run", "--anche-inattive"])) == 0
+    assert visto == {"include_idle": True}
+    with pytest.raises(SystemExit) as uscita:
+        asyncio.run(main(["--anche-inativve"]))
     assert uscita.value.code == 2

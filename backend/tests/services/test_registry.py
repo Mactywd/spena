@@ -23,7 +23,10 @@ from app.db.models.recipe_import import (
     TermDecision,
 )
 from app.domain.emoji import NO_EMOJI
+from app.db.models.substitution import IngredientSubstitution, SubstitutionOption
 from app.domain.rules import IngredientKind, PantryStatus
+from app.domain.substitutions import SubstitutionContext, SubstitutionVerdict
+from app.repositories.substitutions import Answer, write_general, write_override
 from app.repositories.ingredients import add_alias, remember_alias
 from app.repositories.recipes import create_recipe
 from app.services.registry import (
@@ -39,6 +42,7 @@ from app.services.registry import (
     rename_ingredient,
     set_barcode,
     set_ingredient_emoji,
+    substitute_voices_lost,
     update_product,
 )
 
@@ -509,3 +513,112 @@ async def test_una_figura_fuori_elenco_rifiuta_e_non_scrive(db_session, anagrafi
 async def test_la_figura_di_un_ingrediente_che_non_c_e(db_session):
     with pytest.raises(LookupError):
         await set_ingredient_emoji(db_session, uuid.uuid4(), "🌿")
+
+
+async def _con_due_voci(db_session, ingrediente, sostituto):
+    for contesto in (SubstitutionContext.SAVORY, SubstitutionContext.SWEET):
+        await write_general(
+            db_session, ingrediente.id, contesto,
+            Answer(SubstitutionVerdict.SUBSTITUTES, ((sostituto.id, None),)),
+        )
+
+
+async def _righe_di(db_session, ingrediente) -> list[IngredientSubstitution]:
+    return list(
+        (
+            await db_session.execute(
+                select(IngredientSubstitution).where(
+                    IngredientSubstitution.ingredient_id == ingrediente.id
+                )
+            )
+        ).scalars()
+    )
+
+
+async def test_diventando_non_alimentare_perde_le_sue_voci(db_session, anagrafica):
+    salvia, basilico = anagrafica["salvia"], anagrafica["pomodoro"]
+    ricetta = await create_recipe(
+        db_session, title="Pasta", description=None, instructions="Cuoci.", servings=2,
+        source=RecipeSource.AI, source_ref=None,
+        ingredients=[(anagrafica["burro"].id, "primary", None, None)], embedding=None,
+    )
+    await _con_due_voci(db_session, salvia, anagrafica["burro"])
+    # una correzione di ricetta su una ricetta che non usa la salvia
+    await write_override(
+        db_session, ricetta.id, salvia.id,
+        Answer(SubstitutionVerdict.SUBSTITUTES, ((anagrafica["burro"].id, None),)),
+    )
+    # la voce del basilico (qui il pomodoro) ha la salvia fra i suoi sostituti
+    await write_general(
+        db_session, basilico.id, SubstitutionContext.SAVORY,
+        Answer(SubstitutionVerdict.SUBSTITUTES, ((salvia.id, None),)),
+    )
+    assert len(await _righe_di(db_session, salvia)) == 3
+
+    await recategorize_ingredient(db_session, salvia.id, "casa")
+
+    assert await _righe_di(db_session, salvia) == []
+    rimasta = await _righe_di(db_session, basilico)
+    assert len(rimasta) == 1
+    opzioni = (
+        await db_session.execute(
+            select(SubstitutionOption.substitute_id).where(
+                SubstitutionOption.substitution_id == rimasta[0].id
+            )
+        )
+    ).scalars().all()
+    assert list(opzioni) == [salvia.id]
+
+
+async def test_un_cambio_rifiutato_non_toglie_le_voci(db_session, anagrafica):
+    burro = anagrafica["burro"]
+    await create_recipe(
+        db_session, title="Risotto al burro", description=None, instructions="Manteca.",
+        servings=2, source=RecipeSource.AI, source_ref=None,
+        ingredients=[(burro.id, "primary", "50 g", None)], embedding=None,
+    )
+    await write_general(
+        db_session, burro.id, SubstitutionContext.SAVORY,
+        Answer(SubstitutionVerdict.SUBSTITUTES, ((anagrafica["parmigiano"].id, None),)),
+    )
+
+    with pytest.raises(RegistryRefusal) as rifiuto:
+        await recategorize_ingredient(db_session, burro.id, "casa")
+
+    assert rifiuto.value.code == RefusalCode.NON_FOOD_IN_RECIPES
+    assert len(await _righe_di(db_session, burro)) == 1
+
+
+@pytest.mark.parametrize(
+    ("prima", "dopo"), [("verdura", "spezie"), ("casa", "igiene")]
+)
+async def test_fra_reparti_dello_stesso_mondo_le_voci_restano(db_session, anagrafica, prima, dopo):
+    voce = Ingredient(name="prova", display_name="Prova", category=prima)
+    db_session.add(voce)
+    await db_session.flush()
+    if prima == "casa":
+        # un non alimentare con una riga scritta direttamente, come in `test_undo.py`
+        db_session.add(
+            IngredientSubstitution(
+                ingredient_id=voce.id, context=SubstitutionContext.SAVORY.value,
+                verdict=SubstitutionVerdict.OMIT.value, decided_by="human",
+            )
+        )
+        await db_session.flush()
+    else:
+        await write_general(
+            db_session, voce.id, SubstitutionContext.SAVORY, Answer(SubstitutionVerdict.OMIT)
+        )
+
+    await recategorize_ingredient(db_session, voce.id, dopo)
+
+    assert len(await _righe_di(db_session, voce)) == 1
+
+
+async def test_substitute_voices_lost(db_session, anagrafica):
+    salvia = anagrafica["salvia"]
+    await _con_due_voci(db_session, salvia, anagrafica["burro"])
+
+    assert await substitute_voices_lost(db_session, salvia.id, "casa") == 2
+    assert await substitute_voices_lost(db_session, salvia.id, "spezie") == 0
+    assert len(await _righe_di(db_session, salvia)) == 2

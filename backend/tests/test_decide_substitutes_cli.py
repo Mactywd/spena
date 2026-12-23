@@ -147,3 +147,103 @@ async def test_senza_voci_l_ultima_riga_lo_dice(db_session, con_chiave, monkeypa
     )
     assert await main([]) == 0
     assert capsys.readouterr().out.strip().splitlines()[-1] == "nessuna voce in attesa."
+
+
+@pytest_asyncio.fixture
+async def voci_di_non_alimentari(db_session, due_voci):
+    """«Detersivo» (non alimentare) con due voci scritte direttamente: il codice non può
+    più farle nascere, ma ne restano nei dati di prima."""
+    detersivo = Ingredient(name="detersivo", display_name="Detersivo", category=IngredientCategory.CASA)
+    db_session.add(detersivo)
+    await db_session.flush()
+    db_session.add_all([
+        IngredientSubstitution(
+            ingredient_id=detersivo.id, context=contesto, verdict="omit", decided_by="ai"
+        )
+        for contesto in ("dolce", "salato")
+    ])
+    await db_session.flush()
+    return detersivo
+
+
+async def _righe_del(db_session, ingrediente):
+    return (
+        await db_session.execute(
+            select(IngredientSubstitution.id).where(IngredientSubstitution.ingredient_id == ingrediente.id)
+        )
+    ).all()
+
+
+async def test_la_prova_conta_le_voci_dei_non_alimentari(
+    db_session, voci_di_non_alimentari, con_chiave, monkeypatch, capsys
+):
+    finto = FakeLlm()
+    monkeypatch.setattr("app.services.substitutions.open_client", lambda: finto)
+
+    assert await main(["--dry-run"]) == 0
+
+    righe = capsys.readouterr().out.strip().splitlines()
+    assert righe[0] == (
+        "2 voci dei sostituti di ingredienti non alimentari: le toglie il prossimo lancio "
+        "(anche --solo-pulizia, senza l'AI)."
+    )
+    assert "2 voci senza sostituti: 1 nei piatti salati, 1 nei dolci." in righe
+    assert len(await _righe_del(db_session, voci_di_non_alimentari)) == 2
+    assert finto.bodies == []
+
+
+async def test_solo_pulizia_toglie_e_non_chiama(
+    db_session, voci_di_non_alimentari, due_voci, con_chiave, monkeypatch, capsys
+):
+    finto = FakeLlm()
+    monkeypatch.setattr("app.services.substitutions.open_client", lambda: finto)
+
+    assert await main(["--solo-pulizia"]) == 0
+
+    assert capsys.readouterr().out.strip().splitlines() == [
+        "Tolte 2 voci dei sostituti di ingredienti non alimentari."
+    ]
+    assert await _righe_del(db_session, voci_di_non_alimentari) == []
+    # le voci da decidere di oggi sono ancora lì, e l'AI non è stata chiamata
+    from app.repositories.substitutions import pending_voices
+
+    assert {voce.name for voce in await pending_voices(db_session)} == {"pollo", "burro"}
+    assert finto.bodies == []
+    assert (await db_session.execute(select(LlmCall.id))).all() == []
+
+
+async def test_solo_pulizia_senza_voci_lo_dice(db_session, due_voci, capsys):
+    assert await main(["--solo-pulizia"]) == 0
+    assert capsys.readouterr().out.strip() == "Nessuna voce dei sostituti di ingredienti non alimentari."
+
+
+async def test_il_lancio_vero_pulisce_anche_senza_chiave(
+    db_session, voci_di_non_alimentari, senza_chiave, capsys
+):
+    assert await main([]) == 0
+
+    righe = capsys.readouterr().out.strip().splitlines()
+    assert righe[0] == "Tolte 2 voci dei sostituti di ingredienti non alimentari."
+    assert righe[1].startswith("sostituti non disponibili (ANTHROPIC_API_KEY")
+    assert await _righe_del(db_session, voci_di_non_alimentari) == []
+
+
+async def test_una_voce_sola_al_singolare(db_session, voci_di_non_alimentari, due_voci, capsys):
+    riga = (await db_session.execute(
+        select(IngredientSubstitution).where(IngredientSubstitution.ingredient_id == voci_di_non_alimentari.id)
+    )).scalars().first()
+    await db_session.delete(riga)
+    await db_session.flush()
+
+    assert await main(["--dry-run"]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == (
+        "1 voce dei sostituti di un ingrediente non alimentare: le toglie il prossimo lancio "
+        "(anche --solo-pulizia, senza l'AI)."
+    )
+    assert await main(["--solo-pulizia"]) == 0
+    assert capsys.readouterr().out.strip() == "Tolta 1 voce dei sostituti di un ingrediente non alimentare."
+
+
+async def test_solo_pulizia_non_va_con_limit(capsys):
+    assert await main(["--solo-pulizia", "--limit", "5"]) == 2
+    assert "--solo-pulizia non chiede niente all'AI: non va con --limit" in capsys.readouterr().out

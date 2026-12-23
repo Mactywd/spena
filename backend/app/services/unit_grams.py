@@ -12,11 +12,14 @@ solo dove non c'è niente, e lo controlla nella stessa INSERT. «Annulla il peso
 riga: la coppia torna da decidere. Il rifiuto ha la forma di quelli della fetta 1
 (`NutritionRefusal`).
 
-Il modulo scrive in tre modi: il peso a mano, quello dell'AI e il riallineamento
-(`realign_weights`). Quest'ultimo serve perché «sempre sull'unità canonica» è vero al
-momento della scrittura, ma un'unità può ricevere la sua canonica dopo (`decide_units`,
-`imposta`): il peso già scritto sulla forma si sposta, si fonde o si toglie, così la coppia
-giusta non si richiede all'AI.
+Il modulo scrive in quattro modi: il peso a mano, quello dell'AI, il riallineamento
+(`realign_weights`) e l'oblio dei pesi dell'AI rimasti senza righe
+(`forget_emptied_ai_weights`). Il riallineamento serve perché «sempre sull'unità canonica»
+è vero al momento della scrittura, ma un'unità può ricevere la sua canonica dopo
+(`decide_units`, `imposta`): il peso già scritto sulla forma si sposta, si fonde o si
+toglie, così la coppia giusta non si richiede all'AI. L'oblio serve alla rilettura delle
+dosi (`app.cli.clean_doses`): una coppia che aveva righe prima e non ne ha dopo perde il
+peso dell'AI, stimato su righe lette male; quello a mano resta, e il comando lo nomina.
 
 L'AI pesa le coppie da decidere a lotti di `GRAMS_BATCH` (`decide_grams`, sezione
 `unit_grams`): i grammi netti della parte che si mangia di una unità, o `null` se
@@ -248,6 +251,106 @@ async def realign_weights(
         merged += 1
     await session.flush()
     return Realigned(moved=moved, merged=merged, dropped=dropped)
+
+
+@dataclass(frozen=True)
+class WeightNote:
+    """Un peso detto a parole in un resoconto: di che cosa, su che unità, quanto, chi."""
+
+    ingredient_name: str
+    unit_label: str
+    grams: Decimal | None
+    decided_by: str
+
+
+def _notes_statement():
+    return (
+        select(
+            IngredientUnitGrams.id,
+            IngredientUnitGrams.ingredient_id,
+            IngredientUnitGrams.unit_id,
+            Ingredient.name,
+            Unit.key,
+            Unit.singular,
+            IngredientUnitGrams.grams,
+            IngredientUnitGrams.decided_by,
+        )
+        .join(Ingredient, Ingredient.id == IngredientUnitGrams.ingredient_id)
+        .outerjoin(Unit, Unit.id == IngredientUnitGrams.unit_id)
+    )
+
+
+def _note(row) -> WeightNote:
+    label = PIECE_LABEL if row.unit_id is None else unit_label(row.key, row.singular)
+    return WeightNote(row.name, label, row.grams, row.decided_by)
+
+
+def _sorted_notes(notes: list[WeightNote]) -> list[WeightNote]:
+    return sorted(notes, key=lambda note: (note.ingredient_name, note.unit_label))
+
+
+async def weights_on_units(
+    session: AsyncSession, unit_ids: Collection[uuid.UUID]
+) -> list[WeightNote]:
+    """I pesi scritti su quelle unità, per ingrediente e unità. Sola lettura: serve a dire
+    quali pesi se ne vanno con un'unità che si toglie (`CASCADE`)."""
+    if not unit_ids:
+        return []
+    rows = (
+        await session.execute(
+            _notes_statement().where(IngredientUnitGrams.unit_id.in_(list(unit_ids)))
+        )
+    ).all()
+    return _sorted_notes([_note(row) for row in rows])
+
+
+@dataclass(frozen=True)
+class Forgotten:
+    # i pesi dell'AI tolti: la loro coppia non ha più righe
+    dropped: list[WeightNote] = field(default_factory=list)
+    # i pesi a mano di una coppia senza più righe: restano, e si nominano
+    kept: list[WeightNote] = field(default_factory=list)
+
+
+async def forget_emptied_ai_weights(
+    session: AsyncSession, before: Collection[tuple[uuid.UUID, uuid.UUID | None]]
+) -> Forgotten:
+    """Dopo una rilettura delle dosi: le coppie di `before` (quelle di `used_pairs` prese
+    prima) che `used_pairs` non dà più, e che hanno un peso. Quello dell'AI si toglie: era
+    una stima sulle righe lette prima, e `decide_grams` la richiede se una riga torna a
+    leggere la coppia. Quello a mano resta («il peso a mano vince sempre»). Nessun altro
+    peso si tocca. Fa `flush`, non `commit`."""
+    after = {(pair.ingredient_id, pair.unit_id) for pair in await used_pairs(session)}
+    emptied = set(before) - after
+    if not emptied:
+        return Forgotten()
+    rows = [
+        row
+        for row in (
+            await session.execute(
+                _notes_statement().where(
+                    IngredientUnitGrams.ingredient_id.in_(
+                        list({ingredient for ingredient, _ in emptied})
+                    )
+                )
+            )
+        ).all()
+        if (row.ingredient_id, row.unit_id) in emptied
+    ]
+    dropping = [row for row in rows if row.decided_by == NutritionDecider.AI]
+    if dropping:
+        await session.execute(
+            delete(IngredientUnitGrams).where(
+                IngredientUnitGrams.id.in_([row.id for row in dropping])
+            )
+        )
+    await session.flush()
+    return Forgotten(
+        dropped=_sorted_notes([_note(row) for row in dropping]),
+        kept=_sorted_notes(
+            [_note(row) for row in rows if row.decided_by != NutritionDecider.AI]
+        ),
+    )
 
 
 async def _food(session: AsyncSession, ingredient_id: uuid.UUID) -> Ingredient:

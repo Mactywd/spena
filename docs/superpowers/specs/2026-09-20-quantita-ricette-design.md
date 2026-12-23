@@ -189,6 +189,8 @@ traduce e non si corregge**: «cucchiai» resta «cucchiai» finché l'AI non di
 suo singolare è «cucchiaio». Correggere qui sarebbe regole di lingua dentro un parser
 di numeri.
 
+2026-12-14: «di» non è mai un'unità (con l'articolo, «1/4 di una tazza», lo è la parola dopo; «di cui» lascia il numero nudo; ogni altro «di …» e «d'…» non si legge) e una gradazione in testa («95% 400 g») si salta, mentre «95%» da solo o «12° C» non si leggono.
+
 ### 4.2 Dove si chiama, e perché in un posto solo
 
 In `create_recipe` (`backend/app/repositories/recipes.py`), che è **già l'unico punto

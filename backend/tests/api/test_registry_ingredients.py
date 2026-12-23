@@ -27,7 +27,9 @@ from app.db.models.recipe_import import (
 from app.db.models.shopping import ShoppingListItem, ShoppingReason, ShoppingStatus
 from app.domain.rules import PantryStatus
 from app.repositories.ingredients import add_alias, remember_alias
+from app.domain.substitutions import SubstitutionContext, SubstitutionVerdict
 from app.repositories.recipes import create_recipe
+from app.repositories.substitutions import Answer, write_general
 
 BASE = "/api/v1/ingredients"
 
@@ -103,7 +105,26 @@ async def test_la_scheda_dice_alias_prodotti_e_uso(logged_client, anagrafica):
     assert [(p["name"], p["brand"], p["barcode"]) for p in corpo["products"]] == [
         ("Pelati Cirio", "Cirio", "8004567890120")
     ]
-    assert corpo["usage"] == {"recipes": 0, "pantry": 1, "shopping": 1}
+    assert corpo["usage"] == {"recipes": 0, "pantry": 1, "shopping": 1, "substitute_voices": 0}
+
+
+async def test_la_scheda_conta_le_voci_dei_sostituti(logged_client, db_session, anagrafica):
+    for contesto in (SubstitutionContext.SAVORY, SubstitutionContext.SWEET):
+        await write_general(
+            db_session, anagrafica["pomodori"], contesto,
+            Answer(SubstitutionVerdict.SUBSTITUTES, ((anagrafica["pomodoro"], None),)),
+        )
+    await db_session.commit()
+
+    scheda = (await logged_client.get(f"{BASE}/{anagrafica['pomodori']}")).json()
+    assert scheda["usage"]["substitute_voices"] == 2
+
+    risposta = await logged_client.patch(
+        f"{BASE}/{anagrafica['pomodori']}", json={"category": "casa"}
+    )
+    assert risposta.status_code == 200
+    assert risposta.json()["kind"] == "non_food"
+    assert risposta.json()["usage"]["substitute_voices"] == 0
 
 
 async def test_un_ingrediente_che_non_c_e_e_un_404(logged_client):

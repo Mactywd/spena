@@ -44,6 +44,8 @@ def test_with_qb_tail(display, text, expected):
         ("freddo 50 g", "freddo 50 g", None, DoseShape.UNCHANGED),
         # solo gli spazi dell'import: la forma più comune in produzione, 2.947 righe
         ("100\n\t\t\tg", "100 g", None, DoseShape.SPACES),
+        # la gradazione resta davanti, scritta com'è: la legge `parse_quantity` (piano 2026-12-14, dec. 4)
+        ("95%\n\t\t\t400\n\t\t\tg", "95% 400 g", None, DoseShape.SPACES),
         ("½\n\t\t\tcucchiaino", "½ cucchiaino", None, DoseShape.SPACES),
         ("10\n\t\t\tg + q.b.", "10 g + q.b.", None, DoseShape.SPACES),
         ("1\n\t\t\tconfezione da 250 g", "1 confezione da 250 g", None, DoseShape.SPACES),

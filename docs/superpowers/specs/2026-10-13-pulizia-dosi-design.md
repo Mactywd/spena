@@ -100,6 +100,11 @@ rilegge le dosi e toglie le unità spurie. Il lancio in produzione lo fa Mattia.
     azzerano prima della cancellazione. Le unità **già senza righe prima** (5 in produzione) non
     si toccano: il comando le elenca, e Mattia decide al dry-run in produzione se toglierle
     (deciso da Mattia il 2026-10-13, §7).
+    _2026-12-14:_ il comando rilegge anche quando migliora il parser, e il resoconto dice le
+    letture cambiate (quante, e le prime 30 con la lettura di prima e di dopo) e i pesi per
+    unità che se ne vanno: quelli sulle unità tolte (`CASCADE`), elencati prima; quelli
+    dell'AI di una coppia rimasta senza righe, tolti; quelli a mano, lasciati ed elencati
+    (piano `2026-12-14-letture-import`, decisioni 6 e 7).
 13. **La nota nel dettaglio della ricetta:** sotto il nome dell'ingrediente, piccola
     (`text-xs text-ink-soft`), così com'è scritta. Dice com'è l'ingrediente («da grattugiare»,
     «36 mesi»); la dose resta a destra, dov'è.
