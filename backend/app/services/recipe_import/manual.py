@@ -30,6 +30,11 @@ class Refusal(StrEnum):
     CONFLICT = "conflict"
 
 
+ALREADY_DECIDED = (
+    "«{name}» è già stato deciso nel frattempo: lo trovi fra le decisioni, e da lì si annulla."
+)
+
+
 class DecisionRefused(Exception):
     def __init__(self, refusal: Refusal, message: str) -> None:
         super().__init__(message)
@@ -50,7 +55,18 @@ class ManualDecision:
 async def decide_by_hand(
     session: AsyncSession, term: ImportTerm, decision: ManualDecision
 ) -> Ingredient | None:
-    """Applica la decisione al termine e torna l'ingrediente a cui ora punta."""
+    """Applica la decisione al termine e torna l'ingrediente a cui ora punta.
+
+    Solo su un termine in coda. Le strade che arrivano qui con un termine deciso sono
+    una scheda rimasta a video mentre l'AI decideva lo stesso termine: la rotta lo
+    rilegge col lucchetto (`lock_term`), e qui si rifiuta con la strada, che è annullare
+    la decisione dalle decisioni recenti. `fix_registry` e la fusione ci arrivano già
+    con un termine `pending`; la guardia sta qui perché le copre tutte.
+    """
+    if term.decision != TermDecision.PENDING:
+        raise DecisionRefused(
+            Refusal.CONFLICT, ALREADY_DECIDED.format(name=term.display_name)
+        )
     ingredient: Ingredient | None = None
     if decision.action == "ignore":
         term.decision = TermDecision.IGNORED

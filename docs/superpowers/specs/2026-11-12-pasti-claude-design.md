@@ -360,7 +360,8 @@ aggiorna). La sicurezza sta altrove:
   zucchine; «Annulla» rimette anche quelli. Il posto (data e pranzo/cena) Claude non lo
   cambia dalla chat del piatto **(scelta di Claude)**;
 - `quantity_text` è la verità mostrata, e i valori strutturati si riempiono con il
-  parser delle quantità, come per ogni altra ricetta.
+  parser delle quantità, come per ogni altra ricetta;
+- «Annulla» di quella sostituzione rimette la ricetta di Claude com'era: righe, tempi, foto, reparto, costo, e gli ingredienti che la sostituzione aveva tolto perché nient'altro li usava (deciso da Mattia il 2026-12-14). Un pasto che intanto non può più avere la ricetta lascia salvare nel ricettario quanto scritto.
 
 ## 7. Come ragiona Claude: la skill `pasti` adattata
 

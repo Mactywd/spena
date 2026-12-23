@@ -8,11 +8,11 @@ import { Button } from "../../components/ui/Button";
 import { buttonClasses } from "../../components/ui/buttonClasses";
 import { ErrorState } from "../../components/ui/ErrorState";
 import { useNotice } from "../../components/ui/noticeContext";
-import type { RecipeBody } from "../../domain/types";
+import type { Meal, RecipeBody } from "../../domain/types";
 import { createRecipe } from "../recipes/api";
 import { RecipeForm } from "../recipe-form/RecipeForm";
 import { EMPTY_FORM } from "../recipe-form/formModel";
-import { undoRecipeChange } from "../meal-chat/api";
+import { dishChatKey, undoRecipeChange } from "../meal-chat/api";
 import { MEALS_KEY, fetchMeal } from "./api";
 
 /** `/pasti/:id/ricetta/nuova`: il modulo di sempre per scrivere la ricetta di un pasto.
@@ -27,7 +27,8 @@ export function MealRecipeNewScreen() {
   const [values, setValues] = useState<typeof EMPTY_FORM | null>(null);
   // l'ultimo corpo mandato: se intanto è arrivata la ricetta di Claude, è quel che si salva a parte
   const lastBody = useRef<RecipeBody | null>(null);
-  const [arrived, setArrived] = useState(false);
+  // perché il pasto non può più avere la ricetta: la strada è sempre «Salva nel ricettario»
+  const [refused, setRefused] = useState<"arrived" | "no_recipe_here" | "meal_gone" | null>(null);
   const [keepError, setKeepError] = useState<string | null>(null);
   const [keeping, setKeeping] = useState(false);
 
@@ -64,7 +65,8 @@ export function MealRecipeNewScreen() {
   // «Annulla» dopo la sostituzione: il server rimette la ricetta di Claude; se rifiuta, dice perché
   async function undoReplacement(changeId: string, recipeId: string) {
     try {
-      await undoRecipeChange(id, changeId);
+      const next = await undoRecipeChange(id, changeId);
+      queryClient.setQueryData(dishChatKey(id), next);
       void queryClient.invalidateQueries({ queryKey: MEALS_KEY });
       void queryClient.invalidateQueries({ queryKey: ["recipe", recipeId] });
       notice({ text: "Rimessa la ricetta di Claude." });
@@ -80,8 +82,17 @@ export function MealRecipeNewScreen() {
     }
   }
 
+  // il primo pasto caricato (React: «storing information from previous renders»)
+  const [openedMeal, setOpenedMeal] = useState<Meal | null>(null);
+  if (openedMeal === null && meal.data) setOpenedMeal(meal.data);
+  // Decisione 5: una volta costruito il modulo, nessuna rilettura in background lo
+  // smonta. Il pasto eliminato da un altro dispositivo fa fallire la rilettura (404,
+  // senza nuovi tentativi), ma quel che si sta scrivendo resta: il salvataggio
+  // risponde `meal_gone` e offre «Salva nel ricettario» (decisione 10).
+  const loaded = meal.data ?? openedMeal;
+
   const back = <BackLink to={`/pasti/${id}`} label="Pasto" />;
-  if (meal.isError) {
+  if (!loaded && meal.isError) {
     return (
       <div className="px-4 pt-2">
         {back}
@@ -93,9 +104,9 @@ export function MealRecipeNewScreen() {
       </div>
     );
   }
-  if (!meal.data) return <p className="px-4 pt-5 text-sm text-ink-soft">Carico il pasto…</p>;
+  if (!loaded) return <p className="px-4 pt-5 text-sm text-ink-soft">Carico il pasto…</p>;
   // una volta sola, dal piatto caricato: una rilettura non cancella quel che si scrive
-  const current = values ?? { ...EMPTY_FORM, title: meal.data.dish, servingsText: "1" };
+  const current = values ?? { ...EMPTY_FORM, title: loaded.dish, servingsText: "1" };
 
   return (
     <div className="px-4 pb-4 pt-2">
@@ -122,10 +133,11 @@ export function MealRecipeNewScreen() {
             });
           } catch (err) {
             const code =
-              err instanceof ApiError && err.status === 409
+              err instanceof ApiError && (err.status === 409 || err.status === 404)
                 ? (err.body as { code?: unknown } | null)?.code
                 : null;
-            if (code === "has_recipe") setArrived(true);
+            if (code === "has_recipe") setRefused("arrived");
+            else if (code === "no_recipe_here" || code === "meal_gone") setRefused(code);
             throw err;
           }
         }}
@@ -133,6 +145,8 @@ export function MealRecipeNewScreen() {
           void queryClient.invalidateQueries({ queryKey: MEALS_KEY });
           void queryClient.invalidateQueries({ queryKey: ["recipe", saved.id] });
           const changeId = saved.undo_change_id;
+          // la modifica di Claude nella chat non è più annullabile
+          if (changeId) void queryClient.invalidateQueries({ queryKey: dishChatKey(id) });
           notice(
             changeId
               ? {
@@ -145,11 +159,12 @@ export function MealRecipeNewScreen() {
         }}
         submitLabel="Salva la ricetta"
       />
-      {arrived && (
+      {refused && (
         <div className="space-y-3 pt-4">
           <Alert tone="note">
-            Nel frattempo è arrivata la ricetta di Claude. Quella che hai
-            scritto non è persa: puoi salvarla nel ricettario.
+            {refused === "arrived"
+              ? "Nel frattempo è arrivata la ricetta di Claude. Quella che hai scritto non è persa: puoi salvarla nel ricettario."
+              : "Quella che hai scritto non è persa: puoi salvarla nel ricettario."}
           </Alert>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -159,8 +174,15 @@ export function MealRecipeNewScreen() {
             >
               Salva nel ricettario
             </Button>
-            <Link to={`/pasti/${id}`} className={buttonClasses("secondary")}>
-              Vedi la ricetta di Claude
+            <Link
+              to={refused === "meal_gone" ? "/pasti" : `/pasti/${id}`}
+              className={buttonClasses("secondary")}
+            >
+              {refused === "arrived"
+                ? "Vedi la ricetta di Claude"
+                : refused === "meal_gone"
+                  ? "Vai ai pasti"
+                  : "Torna al pasto"}
             </Link>
           </div>
           {keepError && <Alert>{keepError}</Alert>}

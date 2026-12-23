@@ -480,6 +480,94 @@ async def test_la_scadenza_lascia_in_coda_chi_non_ha_risposto(
     assert (speck.ingredient_id, guanciale.ingredient_id) == (None, None)
 
 
+async def _righe_di(db_session, call_site: str) -> list:
+    from app.db.models.llm_call import LlmCall
+
+    return list(
+        (
+            await db_session.execute(
+                select(LlmCall).where(LlmCall.call_site == call_site).order_by(LlmCall.ok.desc())
+            )
+        ).scalars()
+    )
+
+
+async def test_la_scadenza_scrive_nelle_spese_le_domande_fermate(
+    logged_client, db_session, monkeypatch, scadenza_corta
+):
+    """Decisione 7 del piano 2026-12-14: una domanda partita e fermata dalla scadenza è
+    una chiamata forse pagata. La sua riga c'è, fallita e senza costo: «Spese dell'AI» la
+    conta fra quelle senza costo, mai come zero."""
+    from datetime import UTC, datetime
+
+    import app.services.recipe_import.decide as modulo
+    from app.repositories.llm_calls import spend_by_section
+
+    await create_ingredient(
+        db_session, name="pasta", display_name="Pasta", category=IngredientCategory.CEREALI
+    )
+    _termini(db_session, "Rigatoni", "Speck", "Guanciale")
+    await db_session.flush()
+    monkeypatch.setattr(
+        modulo, "open_client",
+        lambda: LentoLlm(
+            {"Rigatoni": llm_map("pasta"), "Speck": llm_map("pasta"),
+             "Guanciale": llm_map("pasta")},
+            lenti={"Speck", "Guanciale"},
+        ),
+    )
+
+    response = await logged_client.post("/api/v1/imports/terms/decide", json={})
+
+    assert response.status_code == 200
+    righe = await _righe_di(db_session, "term_decision")
+    assert [r.ok for r in righe] == [True, False, False]
+    assert righe[0].cost_usd is not None
+    assert [(r.cost_usd, r.prompt_tokens, r.completion_tokens) for r in righe[1:]] == [
+        (None, None, None), (None, None, None)
+    ]
+    sezioni = {
+        s.call_site: s
+        for s in await spend_by_section(
+            db_session, datetime(2000, 1, 1, tzinfo=UTC), datetime(2100, 1, 1, tzinfo=UTC)
+        )
+    }
+    assert (sezioni["term_decision"].calls, sezioni["term_decision"].unpriced_calls) == (3, 2)
+
+
+async def test_una_domanda_mai_partita_non_si_scrive(
+    logged_client, db_session, monkeypatch, scadenza_corta
+):
+    """Con una domanda per volta, la seconda tiene il semaforo fino alla scadenza e la
+    terza aspetta: cancellata prima di partire non è una chiamata, e non ha riga."""
+    import app.services.recipe_import.decide as modulo
+    from app.core.config import get_settings
+
+    await create_ingredient(
+        db_session, name="pasta", display_name="Pasta", category=IngredientCategory.CEREALI
+    )
+    _termini(db_session, "Rigatoni", "Speck", "Guanciale")
+    await db_session.flush()
+    monkeypatch.setenv("LLM_MAX_CONCURRENCY", "1")
+    get_settings.cache_clear()
+    # lenti tutti e due: qualunque dei due prenda il semaforo, l'altro non parte
+    finto = LentoLlm(
+        {"Rigatoni": llm_map("pasta"), "Speck": llm_map("pasta"),
+         "Guanciale": llm_map("pasta")},
+        lenti={"Speck", "Guanciale"},
+    )
+    monkeypatch.setattr(modulo, "open_client", lambda: finto)
+
+    response = await logged_client.post("/api/v1/imports/terms/decide", json={})
+
+    assert response.status_code == 200
+    assert response.json()["still_pending"] == 2
+    assert finto.calls == 2  # la terza domanda non è mai partita
+    righe = await _righe_di(db_session, "term_decision")
+    assert [r.ok for r in righe] == [True, False]
+    assert righe[1].cost_usd is None
+
+
 async def test_la_frase_della_scadenza_conta_quel_che_resta_in_coda(
     logged_client, db_session, monkeypatch, scadenza_corta
 ):
@@ -632,3 +720,6 @@ async def test_la_scadenza_del_collasso_tiene_le_decisioni_separate(
     assert (corpo["applied"], corpo["created"], corpo["still_pending"]) == (2, 2, 0)
     assert corpo["stopped_notice"] is None
     assert finto.calls == 3  # il collasso è partito, e si è cancellato
+    # partito e fermato: la sua riga c'è, fallita e senza costo (decisione 7)
+    collasso = await _righe_di(db_session, "term_collapse")
+    assert [(r.ok, r.cost_usd) for r in collasso] == [(False, None)]

@@ -223,3 +223,21 @@ async def test_un_guasto_del_modello_non_perde_le_proposte(db_session, anagrafic
     assert sorted(p.name for p in risultato if p.action == "create") == [
         "salmone", "salmone selvaggio"
     ]
+
+
+async def test_il_collasso_con_la_scadenza_passata_non_parte(db_session, anagrafica):
+    """Decisione 7 del piano 2026-12-14: con la scadenza già passata il collasso non
+    parte, invece di partire e cancellarsi subito. Nessuna chiamata, nessuna spesa."""
+    import asyncio
+
+    salmone, selvaggio = crea("salmone"), crea("salmone selvaggio")
+    finto = FakeLlm({"groups": [{"canonical": "salmone", "merge": ["salmone selvaggio"]}]})
+
+    risultato, spesa = await collapse_creates(
+        db_session, [salmone, selvaggio], anagrafica, client=finto,
+        deadline_at=asyncio.get_running_loop().time() - 1.0,
+    )
+
+    assert risultato == [salmone, selvaggio]
+    assert spesa is None
+    assert finto.bodies == []

@@ -64,11 +64,13 @@ from app.services.embeddings import get_embedding_provider
 from app.services.llm import LlmUnavailable
 from app.domain.recipe_changes import recipe_version
 from app.services.meal_recipes import (
-    STALE_WRITE_MESSAGE,
+    MEAL_GONE_MESSAGE,
     UNSET,
     DraftLine,
     MealRecipeDraft,
     RecipeWriteRefused,
+    WriteRefusalCode,
+    finish_replacement,
     recipe_snapshot,
     untouched_ai_change,
     write_meal_recipe,
@@ -97,6 +99,11 @@ router = APIRouter(
 )
 
 RECIPE_ARCHIVED = "Questa ricetta è stata eliminata: ripristinala prima di modificarla."
+# il 409 del `PUT` su una ricetta eliminata a modulo aperto: il modulo offre «Ripristina e
+# salva la mia»
+RECIPE_ARCHIVED_CODE = "recipe_archived"
+# il 404 del `POST` su un pasto che non c'è più: il modulo offre «Salva nel ricettario»
+MEAL_GONE_CODE = "meal_gone"
 NOT_A_MEAL_RECIPE = (
     "Questa ricetta non è di un pasto: per toglierla dal ricettario eliminala."
 )
@@ -473,7 +480,11 @@ async def replace(
     # si mette in fila, e i controlli sotto leggono la ricetta com'è dopo l'attesa
     meal = await lock_meal_of_recipe(session, recipe)
     if recipe.archived_at is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, RECIPE_ARCHIVED)
+        await session.rollback()  # libera il pasto subito
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={"code": RECIPE_ARCHIVED_CODE, "detail": RECIPE_ARCHIVED},
+        )
     # La versione la decide il server: il modulo rimanda quella del dettaglio da cui è
     # partito, e se la ricetta intanto è cambiata non si scrive niente
     if (
@@ -529,6 +540,28 @@ async def _check_category(
         )
 
 
+def _non_food_message(display_name: str) -> str:
+    return (
+        f"«{display_name}» non è un alimento: una ricetta non può averlo fra gli "
+        "ingredienti. Toglilo dalla riga, poi salva."
+    )
+
+
+def _repeated_named_message(display_name: str) -> str:
+    return (
+        f"Due righe puntano allo stesso ingrediente, «{display_name}»: togline una, poi salva."
+    )
+
+
+# Le frasi si mostrano così come sono: il modulo fa vedere il `detail` di un rifiuto 4xx
+# (Task 9), quindi dicono il passo dopo invece del solo guasto.
+MISSING_INGREDIENT_MESSAGE = (
+    "Un ingrediente agganciato è inesistente, forse unito a un altro: togli quella riga e "
+    "aggiungilo di nuovo, poi salva."
+)
+REPEATED_MESSAGE = "Due righe puntano allo stesso ingrediente: togline una, poi salva."
+
+
 @asynccontextmanager
 async def _writing_recipe(session: AsyncSession):
     """Gli errori di una scrittura di ricetta, uguali per la creazione e la modifica."""
@@ -537,36 +570,23 @@ async def _writing_recipe(session: AsyncSession):
     except NonFoodInRecipe as exc:
         await session.rollback()
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            f"«{exc.display_name}» non è un alimento: una ricetta non può averlo fra "
-            "gli ingredienti. Toglilo dalla riga, poi salva.",
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _non_food_message(exc.display_name)
         ) from exc
     except RepeatedIngredient as exc:
         # un ingrediente creato da una riga precedente se ne va con la ricetta
         await session.rollback()
         raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            f"Due righe puntano allo stesso ingrediente, «{exc.display_name}»: "
-            "togline una, poi salva.",
+            status.HTTP_409_CONFLICT, _repeated_named_message(exc.display_name)
         ) from exc
     except IntegrityError as exc:
         await session.rollback()
-        # Le due frasi si mostrano così come sono: il modulo fa vedere il `detail` di un
-        # rifiuto 4xx (Task 9), quindi dicono il passo dopo invece del solo guasto.
         if is_missing_reference(exc):
-            raise HTTPException(
-                status.HTTP_404_NOT_FOUND,
-                "Un ingrediente agganciato è inesistente, forse unito a un altro: togli "
-                "quella riga e aggiungilo di nuovo, poi salva.",
-            ) from exc
+            raise HTTPException(status.HTTP_404_NOT_FOUND, MISSING_INGREDIENT_MESSAGE) from exc
         # solo un duplicato è un "ripetuto": qualunque altra violazione è un difetto
         # nostro e deve restare visibile come 500, come in shopping.py e pantry.py
         if not is_unique_violation(exc):
             raise
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "Due righe puntano allo stesso ingrediente: togline una, poi salva.",
-        ) from exc
+        raise HTTPException(status.HTTP_409_CONFLICT, REPEATED_MESSAGE) from exc
 
 
 @router.post("", response_model=RecipeOut, status_code=status.HTTP_201_CREATED)
@@ -578,7 +598,10 @@ async def create(
     if payload.meal_id is not None:
         meal = await get_meal(session, payload.meal_id)
         if meal is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "pasto inesistente")
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content={"code": MEAL_GONE_CODE, "detail": MEAL_GONE_MESSAGE},
+            )
         if meal.recipe_id is not None:
             return await _replace_untouched_ai_recipe(session, meal, payload)
         try:
@@ -692,18 +715,46 @@ async def _replace_untouched_ai_recipe(
         return response
     except RecipeWriteRefused as exc:
         await session.rollback()
-        if exc.message == STALE_WRITE_MESSAGE:
-            # la ricetta di Claude è cambiata a metà: non è più quella intatta
-            return _has_recipe()
-        raise HTTPException(status.HTTP_409_CONFLICT, exc.message) from exc
+        # le frasi sono quelle del modulo, non quelle per Claude
+        match exc.code:
+            case WriteRefusalCode.NON_FOOD:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    _non_food_message(exc.subject or ""),
+                ) from exc
+            case WriteRefusalCode.REPEATED:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT, _repeated_named_message(exc.subject or "")
+                ) from exc
+            case WriteRefusalCode.INGREDIENT_MISSING:
+                raise HTTPException(
+                    status.HTTP_404_NOT_FOUND, MISSING_INGREDIENT_MESSAGE
+                ) from exc
+            case WriteRefusalCode.MEAL_GONE:
+                return JSONResponse(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    content={"code": MEAL_GONE_CODE, "detail": MEAL_GONE_MESSAGE},
+                )
+            case _:
+                # `stale` compreso: la ricetta di Claude è cambiata a metà, non è più
+                # quella intatta
+                return _has_recipe()
     undo_change_id, recipe_id = replaced.id, replaced.recipe_id
-    # decisione 4: reparto, costo, tempi e foto stanno fuori dall'istantanea di «Annulla»,
-    # che li lascia
+
+    def apply_form(recipe: Recipe) -> None:
+        recipe.category = payload.category
+        recipe.cost = payload.cost
+        _apply_times_and_image(recipe, payload)
+
+    # reparto, costo, tempi e foto stanno fuori dall'istantanea: `finish_replacement` li
+    # salva in `replaced.outside`, e «Annulla» li rimette (decisione 8 del piano 2026-12-14).
+    # Toglie anche gli ingredienti di Claude che nient'altro usa (decisione 1), col pasto
+    # ancora bloccato da `write_meal_recipe`
+    await finish_replacement(
+        session, change=replaced, ai_change=change, apply_form=apply_form
+    )
     recipe = await get_recipe(session, recipe_id)
     assert recipe is not None
-    recipe.category = payload.category
-    recipe.cost = payload.cost
-    _apply_times_and_image(recipe, payload)
     await session.commit()
     session.expire(recipe)
     stored = await get_recipe(session, recipe_id)

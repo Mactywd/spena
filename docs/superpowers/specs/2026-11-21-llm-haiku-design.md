@@ -267,6 +267,7 @@ Il testo esatto è nel Task 9 del piano.
 - **Il tempo di una richiesta alla coda dell'import** (`POST /imports/terms/decide`) passa da
   Nginx con 60 s: con Anthropic degradato, tre tentativi per domanda possono superarli e il
   telefono vede un errore generico. La coda resta usabile a mano.
+  Una chiamata partita e fermata dalla scadenza si scrive in «Spese dell'AI» come fallita e senza costo; un termine deciso a mano mentre l'AI decide non viene riscritto dalla sua risposta (2026-12-14).
 - **`httpx2` arriva con l'SDK**, e Mattia l'ha voluto dichiarato fra le `dev` (§2.7). Fino a
   oggi non era installato, e Starlette ne parla all'import del suo client di test
   (`pyproject.toml`, `filterwarnings`; l'idea del backlog «La suite del backend stampa ancora

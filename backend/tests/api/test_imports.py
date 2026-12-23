@@ -412,3 +412,56 @@ async def test_creare_una_voce_non_alimentare_da_un_termine_e_un_422(
     assert creati == []
     await db_session.refresh(termine)
     assert termine.decision == TermDecision.PENDING
+
+
+async def test_decidere_un_termine_gia_deciso_e_409_e_non_tocca_niente(
+    logged_client, db_session, in_attesa
+):
+    """Una scheda rimasta a video mentre l'AI decideva lo stesso termine: la decisione a
+    mano si rifiuta, con la strada (le decisioni recenti, dove si annulla), e la
+    decisione dell'AI resta com'è."""
+    from datetime import UTC, datetime
+
+    from app.repositories.ingredients import remember_alias
+
+    pasta = (
+        await db_session.execute(select(Ingredient).where(Ingredient.name == "pasta"))
+    ).scalars().one()
+    termine = (
+        await db_session.execute(
+            select(ImportTerm).where(ImportTerm.display_name == "Bottarga")
+        )
+    ).scalars().one()
+    termine.decision = TermDecision.MAPPED
+    termine.ingredient_id = pasta.id
+    termine.created_ingredient = False
+    termine.decided_by = "ai"
+    termine.decided_at = datetime.now(UTC)
+    await remember_alias(db_session, pasta.id, termine.display_name)
+    await db_session.flush()
+
+    async def alias_di_bottarga() -> int:
+        return len(
+            (
+                await db_session.execute(
+                    select(IngredientAlias).where(IngredientAlias.alias == "bottarga")
+                )
+            ).scalars().all()
+        )
+
+    assert await alias_di_bottarga() == 1
+
+    response = await logged_client.post(
+        f"/api/v1/imports/terms/{termine.id}/decision", json={"action": "ignore"}
+    )
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == (
+        "«Bottarga» è già stato deciso nel frattempo: lo trovi fra le decisioni, e da lì "
+        "si annulla."
+    )
+    await db_session.refresh(termine)
+    assert termine.decision == TermDecision.MAPPED
+    assert termine.decided_by == "ai"
+    assert termine.ingredient_id == pasta.id
+    assert await alias_di_bottarga() == 1

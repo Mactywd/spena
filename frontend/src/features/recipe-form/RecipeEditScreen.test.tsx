@@ -462,4 +462,182 @@ describe("la modifica di una ricetta (R10 §6.2)", () => {
       "Questa ricetta è stata eliminata: ripristinala prima di modificarla."
     );
   });
+
+  describe("la rilettura non smonta il modulo", () => {
+    async function scrivi(start = "/ricette/r1/modifica") {
+      let client!: QueryClient;
+      renderEdit(start, (c) => { client = c; });
+      const titolo = await screen.findByDisplayValue("Pasta al pomodoro");
+      await userEvent.clear(titolo);
+      await userEvent.type(titolo, "Pasta al pomodoro fresco");
+      return client;
+    }
+
+    it("una rilettura che fallisce lascia il modulo con quello che hai scritto", async () => {
+      let reads = 0;
+      stubFetch((path) => {
+        if (!path.endsWith("/recipes/r1")) return undefined;
+        reads += 1;
+        return reads > 1 ? [{ detail: "boom" }, 500] : [DETAIL, 200];
+      });
+      const client = await scrivi();
+      await act(async () => {
+        await client.refetchQueries({ queryKey: ["recipe", "r1", null] });
+      });
+      await waitFor(() => expect(client.getQueryState(["recipe", "r1", null])?.status).toBe("error"));
+      expect(screen.getByDisplayValue("Pasta al pomodoro fresco")).toBeInTheDocument();
+      expect(screen.queryByText("Non sono riuscito a caricare questa ricetta.")).toBeNull();
+    });
+
+    it("una rilettura che trova la ricetta eliminata lascia il modulo", async () => {
+      let reads = 0;
+      stubFetch((path) => {
+        if (!path.endsWith("/recipes/r1")) return undefined;
+        reads += 1;
+        return [reads > 1 ? { ...DETAIL, archived_at: "2026-12-14T10:00:00Z" } : DETAIL, 200];
+      });
+      const client = await scrivi();
+      await act(async () => {
+        await client.refetchQueries({ queryKey: ["recipe", "r1", null] });
+      });
+      await waitFor(() =>
+        expect((client.getQueryData(["recipe", "r1", null]) as RecipeDetail).archived_at).not.toBeNull()
+      );
+      expect(screen.getByDisplayValue("Pasta al pomodoro fresco")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Vai alla ricetta" })).toBeNull();
+    });
+  });
+
+  describe("la ricetta eliminata a modulo aperto", () => {
+    const ELIMINATA = "Questa ricetta è stata eliminata: ripristinala prima di modificarla.";
+
+    function eliminata(
+      opts: { open?: Partial<RecipeDetail>; put?: Partial<RecipeDetail>; patch?: number; restoredPut?: number } = {}
+    ) {
+      return stubFetch((path, init) => {
+        if (init?.method === "PATCH") return opts.patch ? [{ detail: "boom" }, opts.patch] : [DETAIL, 200];
+        if (init?.method === "PUT") {
+          const sent = JSON.parse(String(init.body));
+          if (sent.expected_version) return [{ code: "recipe_archived", detail: ELIMINATA }, 409];
+          if (opts.restoredPut) return [{ detail: "boom" }, opts.restoredPut];
+          return [{ ...DETAIL, title: sent.title, ...opts.put }, 200];
+        }
+        if (path.endsWith("/recipes/r1")) return [{ ...DETAIL, ...opts.open }, 200];
+        return undefined;
+      });
+    }
+
+    async function salvaScrivendo() {
+      const titolo = await screen.findByDisplayValue("Pasta al pomodoro");
+      await userEvent.clear(titolo);
+      await userEvent.type(titolo, "Pasta al pomodoro fresco");
+      await userEvent.click(screen.getByRole("button", { name: "Salva le modifiche" }));
+    }
+
+    function renderConPagine(start: string) {
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <NoticeProvider>
+            <MemoryRouter initialEntries={[start]}>
+              <Routes>
+                <Route path="/ricette/:id/modifica" element={<RecipeEditScreen />} />
+                <Route path="/ricette/:id" element={<p>la ricetta</p>} />
+                <Route path="/pasti/:id" element={<p>il pasto</p>} />
+              </Routes>
+            </MemoryRouter>
+          </NoticeProvider>
+        </QueryClientProvider>
+      );
+    }
+
+    it("Ripristina e salva la mia: PATCH, poi PUT senza versione", async () => {
+      const spy = eliminata();
+      renderEdit();
+      await salvaScrivendo();
+
+      expect(await screen.findByText(ELIMINATA)).toBeInTheDocument();
+      expect(screen.getAllByText(ELIMINATA)).toHaveLength(1);
+      expect(
+        screen.getByText("Quello che hai scritto non è perso: ripristinala e salva la tua versione.")
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Ripristina e salva la mia" }));
+
+      expect(await screen.findByRole("status")).toHaveTextContent("Ripristinata e salvata.");
+      const scritture = spy.mock.calls.filter(([, init]) => init?.method === "PATCH" || init?.method === "PUT");
+      expect(scritture.map(([, init]) => init!.method)).toEqual(["PUT", "PATCH", "PUT"]);
+      expect(JSON.parse(String(scritture[1][1]!.body))).toEqual({ archived: false });
+      const put = JSON.parse(String(scritture[2][1]!.body));
+      expect(put.title).toBe("Pasta al pomodoro fresco");
+      expect(put.expected_version).toBeUndefined();
+    });
+
+    it("dal pasto, se il pasto non c'è più si va nel ricettario", async () => {
+      eliminata({ open: { in_book: false }, put: { in_book: true, meal: null } });
+      renderConPagine("/ricette/r1/modifica?pasto=m1");
+      await salvaScrivendo();
+      await userEvent.click(await screen.findByRole("button", { name: "Ripristina e salva la mia" }));
+
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "Il suo pasto non c'è più: ripristinata e salvata nel ricettario."
+      );
+      expect(await screen.findByText("la ricetta")).toBeInTheDocument();
+    });
+
+    it("dal pasto, col pasto ancora lì si torna al pasto", async () => {
+      eliminata({
+        open: { in_book: false },
+        put: { in_book: false, meal: { id: "m1" } as unknown as RecipeDetail["meal"] },
+      });
+      renderConPagine("/ricette/r1/modifica?pasto=m1");
+      await salvaScrivendo();
+      await userEvent.click(await screen.findByRole("button", { name: "Ripristina e salva la mia" }));
+
+      expect(await screen.findByText("il pasto")).toBeInTheDocument();
+    });
+
+    it("il ripristino che fallisce non salva e non perde niente", async () => {
+      const spy = eliminata({ patch: 500 });
+      renderEdit();
+      await salvaScrivendo();
+      await userEvent.click(await screen.findByRole("button", { name: "Ripristina e salva la mia" }));
+
+      expect(await screen.findByText(/Non sono riuscito a completare l'operazione/)).toBeInTheDocument();
+      expect(spy.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1);
+      expect(screen.getByDisplayValue("Pasta al pomodoro fresco")).toBeInTheDocument();
+    });
+
+    it("ripristinata ma la PUT fallisce: l'avviso dell'eliminata se ne va, resta l'errore e il testo", async () => {
+      const spy = eliminata({ restoredPut: 500 });
+      renderEdit();
+      await salvaScrivendo();
+      await userEvent.click(await screen.findByRole("button", { name: "Ripristina e salva la mia" }));
+
+      expect(
+        await screen.findByText("Non sono riuscito a completare l'operazione. Il modulo è com'era: riprova.")
+      ).toBeInTheDocument();
+      expect(spy.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);
+      expect(screen.queryByText(ELIMINATA)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Ripristina e salva la mia" })).toBeNull();
+      expect(screen.getByDisplayValue("Pasta al pomodoro fresco")).toBeInTheDocument();
+    });
+
+    it("«Salva comunque la mia» su una ricetta intanto eliminata offre il ripristino", async () => {
+      let puts = 0;
+      stubFetch((_path, init) => {
+        if (init?.method !== "PUT") return undefined;
+        puts += 1;
+        return puts === 1
+          ? [{ code: "recipe_changed", detail: "La ricetta è cambiata mentre la correggevi." }, 409]
+          : [{ code: "recipe_archived", detail: ELIMINATA }, 409];
+      });
+      renderEdit();
+      await screen.findByDisplayValue("Pasta al pomodoro");
+      await userEvent.click(screen.getByRole("button", { name: "Salva le modifiche" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Salva comunque la mia" }));
+
+      expect(await screen.findByRole("button", { name: "Ripristina e salva la mia" })).toBeInTheDocument();
+      expect(screen.queryByText("La ricetta è cambiata mentre la correggevi.")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Salva comunque la mia" })).toBeNull();
+    });
+  });
 });

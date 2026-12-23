@@ -352,8 +352,9 @@ async def collapse_creates(
 
     `deadline_at` (l'ora del ciclo di eventi) limita la sola chiamata, non la ricerca dei
     vicini: una lettura cancellata a metà lascerebbe la sessione rotta. Allo scadere è
-    come il guasto: le proposte tornano come sono arrivate, e senza spesa, perché di
-    una chiamata interrotta non si sa l'uso.
+    come il guasto: le proposte tornano come sono arrivate, con la spesa fallita e senza
+    costo, perché la chiamata è partita e forse è pagata (decisione 7 del piano
+    2026-12-14). Con la scadenza già passata la chiamata non parte, e non c'è spesa.
     """
     from app.repositories.ingredients import search_ingredients
 
@@ -379,6 +380,12 @@ async def collapse_creates(
         ensure_ascii=False,
     )
 
+    if deadline_at is not None and asyncio.get_running_loop().time() >= deadline_at:
+        # il tempo è finito prima di cominciare: niente chiamata, invece di una che parte
+        # e si cancella subito
+        logger.warning("scadenza prima del collasso: le proposte restano separate")
+        return list(proposals), None
+
     try:
         async with asyncio.timeout_at(deadline_at):
             esito = await complete_json(
@@ -391,8 +398,9 @@ async def collapse_creates(
                 client=client,
             )
     except TimeoutError:
+        # partita e fermata: forse pagata, e la riga la conta senza costo (decisione 7)
         logger.warning("scadenza del collasso: le proposte restano separate")
-        return list(proposals), None
+        return list(proposals), Spesa(LlmCallSite.TERM_COLLAPSE, LlmUsage(), ok=False)
     except LlmUnavailable as exc:
         return list(proposals), Spesa(LlmCallSite.TERM_COLLAPSE, exc.usage, ok=False)
 
@@ -500,6 +508,8 @@ async def decide_terms(
     prima di ogni `create`. Il parallelo è sulla rete, non sul database: due `create`
     dello stesso nome scritti insieme sarebbero un doppione o una violazione del
     vincolo, e in sequenza il secondo trova quello che il primo ha appena creato.
+    Le scritture rileggono i termini col lucchetto, e uno deciso a mano intanto non si
+    tocca: la persona vince su una risposta arrivata dopo di lei.
 
     Un guasto su un termine lascia in coda solo quel termine. `LlmUnavailable`
     risale solo quando **nessuna** chiamata è partita — manca la chiave — perché
@@ -508,8 +518,9 @@ async def decide_terms(
 
     `ask_deadline_seconds` è il tempo delle **domande**, e solo loro: allo scadere quelle
     ancora in volo si cancellano, quelle non partite non partono, e i loro termini
-    restano in coda (`Decided.timed_out`). Le risposte arrivate si tengono, e il
-    collasso e le scritture vengono dopo, come senza scadenza. Si può cancellare a metà
+    restano in coda (`Decided.timed_out`). Ognuna di quelle in volo ha la sua riga di
+    spesa, fallita e senza costo; quelle mai partite no. Le risposte arrivate si tengono,
+    e il collasso e le scritture vengono dopo, come senza scadenza. Si può cancellare a metà
     perché le domande non scrivono: tutto quel che tocca il database sta nella passata
     sequenziale più sotto. `None`, per i comandi, è nessuna scadenza.
 
@@ -557,6 +568,13 @@ async def decide_terms(
                 return None
             try:
                 answer = await decide_one(session, term, registry, client=api, profile=profile)
+            except asyncio.CancelledError:
+                # fermata dalla scadenza dopo essere partita: forse pagata, e la riga la
+                # conta come le altre fallite, senza costo (decisione 7 del piano
+                # 2026-12-14). Una domanda cancellata mentre aspetta il semaforo non è
+                # una chiamata, e da qui non passa
+                spese.append(Spesa(LlmCallSite.TERM_DECISION, LlmUsage(), ok=False))
+                raise
             except LlmUnavailable as exc:
                 spese.append(Spesa(LlmCallSite.TERM_DECISION, exc.usage, ok=False))
                 if exc.terminal and stopped is None:
@@ -620,7 +638,9 @@ async def decide_terms(
                 else:
                     await wave(terms[1:])
         except TimeoutError:
-            pass  # chi non ha risposto resta in coda: si conta qui sotto
+            # chi non ha risposto resta in coda, e si conta qui sotto; la spesa delle
+            # domande partite l'ha già raccolta `ask`
+            pass
         # `tasks` segue l'ordine di `terms`; i termini oltre la sua lunghezza non sono
         # mai partiti. Un task cancellato e un termine mai chiesto sono la stessa cosa:
         # senza risposta per il tempo, e in coda.
@@ -674,12 +694,32 @@ async def decide_terms(
             session, call_site=spesa.call_site, usage=spesa.usage, ok=spesa.ok
         )
 
-    by_id = {term.id: term for term in terms}
+    # Tutti i termini del giro, riletti col lucchetto e in ordine di `id` (l'ordine dei
+    # lucchetti della coda): le domande sono durate secondi o minuti, e intanto la persona
+    # può averne deciso qualcuno dalla sua scheda. Tutti, anche quelli senza proposta,
+    # perché `still_pending` conti su quel che il database dice ora. Qui sotto non parte
+    # più nessuna chiamata di rete: i termini restano bloccati solo per le scritture.
+    locked = list(
+        (
+            await session.execute(
+                select(ImportTerm)
+                .where(ImportTerm.id.in_([term.id for term in terms]))
+                .order_by(ImportTerm.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+    )
+    by_id = {term.id: term for term in locked}
     applied = created = ignored = 0
 
     for proposal in proposals:
         term = by_id.get(proposal.term_id)
         if term is None:
+            continue
+        if term.decision != TermDecision.PENDING:
+            # decisione 6 del piano 2026-12-14: deciso a mano mentre l'AI rispondeva. Il
+            # termine va a chi committa per primo, e la persona è arrivata prima
             continue
 
         if proposal.action == "ignore":
@@ -773,7 +813,7 @@ async def decide_terms(
         applied += 1
 
     await session.flush()
-    still_pending = sum(1 for term in terms if term.decision == TermDecision.PENDING)
+    still_pending = sum(1 for term in locked if term.decision == TermDecision.PENDING)
     return Decided(
         applied=applied,
         created=created,

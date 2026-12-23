@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 import pytest
@@ -20,6 +21,7 @@ from app.services.meal_recipes import (
     MealRecipeDraft,
     STALE_WRITE_MESSAGE,
     RecipeWriteRefused,
+    WriteRefusalCode,
     change_is_undoable,
     meal_snapshot,
     undo_recipe_change,
@@ -727,3 +729,82 @@ async def test_una_scheda_chiusa_non_tiene_l_ingrediente(db_session, voci, meal,
     await db_session.flush()
     await undo_recipe_change(db_session, second)
     assert not await _exists(db_session, novelli_id)
+
+
+@pytest.mark.parametrize(
+    "caso",
+    ["non_food", "repeated", "ingredient_missing", "stale", "create_only", "meal_gone"],
+)
+async def test_ogni_rifiuto_ha_il_suo_codice(db_session, voci, meal, monkeypatch, caso):
+    """Chi traduce il rifiuto per il modulo guarda il codice, mai la frase per Claude."""
+    kwargs: dict = {}
+    if caso == "non_food":
+        bozza, frase, subject = draft(line(voci["detersivo"])), None, "Detersivo"
+    elif caso == "repeated":
+        bozza = draft(line(voci["uova"]), line(voci["uova"]))
+        frase, subject = "Due righe puntano allo stesso ingrediente, Uova: tienine una.", "Uova"
+    elif caso == "ingredient_missing":
+        missing = uuid.uuid4()
+        bozza = draft(DraftLine(missing, None, None, "primary", None, None))
+        frase = f"L'ingrediente {missing} non esiste: cercalo di nuovo con search_ingredients."
+        subject = None
+    elif caso == "stale":
+        await write_meal_recipe(db_session, meal, draft(line(voci["uova"])))
+        sbagliata = await meal_snapshot(db_session, meal)
+        sbagliata = replace(sbagliata, dish="Un altro piatto")
+        bozza, frase, subject = draft(line(voci["spinaci"])), STALE_WRITE_MESSAGE, None
+        kwargs["expected"] = sbagliata
+    elif caso == "create_only":
+        await write_meal_recipe(db_session, meal, draft(line(voci["uova"])))
+        bozza, frase, subject = draft(line(voci["spinaci"])), CREATE_ONLY_MESSAGE, None
+        kwargs["allowed_recipe_ids"] = frozenset({None})
+    else:
+
+        async def sparito(session, meal_id):
+            return None
+
+        monkeypatch.setattr("app.services.meal_recipes.lock_meal", sparito)
+        bozza, frase, subject = draft(line(voci["uova"])), MEAL_GONE_MESSAGE, None
+
+    with pytest.raises(RecipeWriteRefused) as caught:
+        await write_meal_recipe(db_session, meal, bozza, **kwargs)
+
+    assert caught.value.code == WriteRefusalCode(caso)
+    assert caught.value.subject == subject
+    if frase is None:
+        assert "Detersivo" in caught.value.message
+        assert "non è un alimento" in caught.value.message
+    else:
+        assert caught.value.message == frase
+
+
+async def test_una_modifica_della_chat_non_ha_replaced(db_session, voci, meal):
+    """`replaced` c'è solo sulla modifica del `POST` che sostituisce (piano 2026-12-14,
+    Task 2): una scrittura di Claude non lo scrive, e il suo «Annulla» resta quello di oggi."""
+    first = await write_meal_recipe(db_session, meal, draft(line(voci["uova"], text="2")))
+    second = await write_meal_recipe(
+        db_session, meal, draft(line(voci["uova"], text="3"), line(voci["spinaci"]))
+    )
+    await db_session.flush()
+    assert first.replaced is None and second.replaced is None
+    await undo_recipe_change(db_session, second)
+    assert second.undone_at is not None
+    assert second.replaced is None
+    rows = await lines_of(db_session, meal)
+    assert set(rows) == {voci["uova"].id}
+    assert rows[voci["uova"].id].quantity_text == "2"
+
+
+async def test_intatta_dopo_una_modifica_annullata(db_session, voci, meal):
+    """Decisione 11 del piano 2026-12-14: «Annulla» rimette la ricetta come l'ha lasciata
+    Claude, e la modifica annullata non conta più."""
+    coda = await _claude_wrote(db_session, voci, meal)
+    chat = await write_meal_recipe(
+        db_session, meal, draft(line(voci["uova"], text="3"), line(voci["spinaci"], text="100 g"))
+    )
+    await db_session.flush()
+    assert await untouched_ai_change(db_session, meal) is None
+    await undo_recipe_change(db_session, chat)
+    await db_session.flush()
+    found = await untouched_ai_change(db_session, meal)
+    assert found is not None and found.id == coda.id

@@ -198,3 +198,12 @@ export function isRecipeChanged(error: unknown): error is ApiError {
     (error.body as { code?: unknown } | null)?.code === "recipe_changed"
   );
 }
+
+/** Il 409 della PUT della modifica: la ricetta è stata eliminata dopo che il modulo l'ha letta. */
+export function isRecipeArchived(error: unknown): error is ApiError {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    (error.body as { code?: unknown } | null)?.code === "recipe_archived"
+  );
+}

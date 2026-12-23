@@ -5293,3 +5293,40 @@ test("la nota di ripiego dei suggerimenti si legge nei due temi", async ({ page 
   }
   await page.emulateMedia({ colorScheme: "light" });
 });
+
+test("l'avviso della ricetta eliminata a modulo aperto, a 375 px nei due temi", async ({ page }) => {
+  await expect(page.getByRole("link", { name: "Dispensa" })).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 812 });
+  const cetriolo = await dalSeme(page, "cetriolo");
+  const titolo = `Avviso e2e ${Date.now()}`;
+  const creata = await page.request.post("/api/v1/recipes", {
+    data: {
+      title: titolo, instructions: "1. Taglia.", servings: 2, source: "manual",
+      ingredients: [{ ingredient_id: cetriolo.id, role: "primary", quantity_text: "1" }],
+    },
+  });
+  expect(creata.ok()).toBe(true);
+  const ricettaId = ((await creata.json()) as { id: string }).id;
+  try {
+    await page.goto(`/ricette/${ricettaId}/modifica`);
+    await page.getByLabel("Titolo").fill(`${titolo} cambiata`);
+    const eliminata = await page.request.patch(`/api/v1/recipes/${ricettaId}`, {
+      data: { archived: true },
+    });
+    expect(eliminata.ok()).toBe(true);
+    await page.getByRole("button", { name: "Salva le modifiche" }).click();
+    const ripristina = page.getByRole("button", { name: "Ripristina e salva la mia" });
+    await expect(ripristina).toBeVisible();
+    await ripristina.scrollIntoViewIfNeeded();
+    expect((await ripristina.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    for (const tema of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: tema });
+      await fermo(page);
+      expect(await testiIlleggibili(page), `avviso della ricetta eliminata, tema ${tema}`).toEqual([]);
+      await senzaScorrimentoLaterale(page, `l'avviso della ricetta eliminata, tema ${tema}`);
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+  } finally {
+    await page.request.patch(`/api/v1/recipes/${ricettaId}`, { data: { archived: true } });
+  }
+});
