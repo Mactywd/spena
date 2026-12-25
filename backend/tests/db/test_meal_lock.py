@@ -848,3 +848,20 @@ async def test_la_ricetta_cambiata_fra_la_lettura_e_il_lucchetto_ha_il_vettore_g
         meal = await get_meal(check, meal_id)
         assert meal.recipe.title == "Frittata della coda"
         assert _vettore(meal.recipe) == VETTORE
+
+
+@pytest.mark.filterwarnings("error::sqlalchemy.exc.SAWarning")
+async def test_due_eliminazioni_insieme_la_seconda_non_fa_niente(maker, dati):
+    """Il doppio tocco su «Elimina»: la seconda aspetta, trova il pasto già tolto e si ferma,
+    senza una seconda scheda inversa e senza errori."""
+    meal_id, _ = dati
+    async with maker() as a, maker() as b:
+        primo, secondo = await get_meal(a, meal_id), await get_meal(b, meal_id)
+        await delete_meal(a, primo)
+        attesa = asyncio.create_task(delete_meal(b, secondo))
+        await _aspetta(attesa)
+        await a.commit()
+        await asyncio.wait_for(attesa, 5)
+        await b.commit()
+    async with maker() as check:
+        assert await get_meal(check, meal_id) is None

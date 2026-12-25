@@ -9,10 +9,11 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import get_settings
-from app.core.db import get_session, get_session_factory
+from app.core.db import get_session, get_session_factory, is_unique_violation
 from app.core.security import require_session
 from app.db.models.conversation import (
     Conversation,
@@ -163,7 +164,15 @@ async def start_turn_stream(
 
     if not saved:
         session.add(conversation)
-        await session.flush()
+        try:
+            await session.flush()
+        except IntegrityError as exc:
+            await session.rollback()
+            # due primi messaggi nello stesso istante: la conversazione l'ha creata l'altro,
+            # e Claude sta rispondendo a lui
+            if not is_unique_violation(exc):
+                raise
+            return _refuse(409, "claude_busy", BUSY_NOTICE)
     failed: ConversationMessage | None = None
     if body.retry_of is not None:
         failed = await session.get(ConversationMessage, body.retry_of)
@@ -207,8 +216,14 @@ async def start_turn_stream(
         events = registry.start(conversation_id, turn)
     except TurnBusy:
         # una corsa: un altro giro è partito fra il controllo e qui. Il messaggio salvato
-        # non avrebbe un giro: si toglie.
-        await session.delete(message)
+        # non avrebbe un giro: si toglie. Quello di un «Riprova» no: ha già preso ciò che il
+        # giro fallito aveva prodotto, e cancellarlo lo staccherebbe dalla chat. Resta
+        # fallito, da riprovare.
+        if failed is None:
+            await session.delete(message)
+        else:
+            message.status = MessageStatus.FAILED.value
+            message.notice = BUSY_NOTICE
         await session.commit()
         return _refuse(409, "claude_busy", BUSY_NOTICE)
 

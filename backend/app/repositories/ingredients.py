@@ -369,6 +369,15 @@ async def delete_ingredient_if_unused(
     from app.db.models.recipe import RecipeIngredient
     from app.db.models.recipe_import import ImportTerm
 
+    # Il lucchetto prima di guardare gli usi: chi sta aggiungendo una riga con questo
+    # ingrediente tiene già la sua chiave (la foreign key), quindi si aspetta il suo
+    # `commit` e poi l'uso si vede; chi arriva dopo trova l'ingrediente sparito, che le
+    # rotte dicono già con un 404. Senza, la cancellazione finiva in un 500, o staccava in
+    # silenzio una voce di lista.
+    await session.execute(
+        select(Ingredient.id).where(Ingredient.id == ingredient_id).with_for_update()
+    )
+
     for model, column in (
         (RecipeIngredient, RecipeIngredient.ingredient_id),
         (PantryItem, PantryItem.ingredient_id),

@@ -3,7 +3,7 @@
 /* Il vocabolario visivo dell'app, in un posto solo. Ogni token qui dentro diventa
    una classe di Tailwind (`--color-brand` → `bg-brand`, `text-brand`, `border-brand`;
    `--radius-card` → `rounded-card`), quindi nessuna schermata nomina più un colore
-   grezzo come `emerald-700`. Cambiare il verde dell'app è un lavoro da una riga, e
+   grezzo della tavolozza di Tailwind. Cambiare il verde dell'app è un lavoro da una riga, e
    il giorno in cui si vuole il tema scuro questo è il solo file da toccare.
 
    I valori non sono scelti a occhio. Ogni colore che porta testo bianco sopra di sé

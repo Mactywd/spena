@@ -93,6 +93,10 @@ from app.domain.quantities import (
         ("2 di sale", (None, None)),
         ("1/2 di", (None, None)),
         ("1/2 d'acqua", (None, None)),
+        # l'apostrofo tipografico e le maiuscole non cambiano niente
+        ("1/4 di un’arancia", (Decimal("0.25"), "arancia")),
+        ("1/2 d’acqua", (None, None)),
+        ("3 Di Cui 1 tuorlo", (Decimal("3"), None)),
         # la gradazione davanti alla dose si salta (decisione 3)
         ("95% 400 g", (Decimal("400"), "g")),
         ("95 % 400 g", (Decimal("400"), "g")),

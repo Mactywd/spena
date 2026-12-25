@@ -110,7 +110,7 @@ async def test_dry_run_stima_con_il_costo_misurato(db_session, due_voci, capsys)
     assert await main(["--dry-run", "--limit", "1"]) == 0
 
     stampato = capsys.readouterr().out
-    assert "ne chiederei 1, dalle più usate:" in stampato
+    assert "ne chiederei 1, la più usata:" in stampato
     assert "costo medio misurato: 0.00050 $ a voce su 2 chiamate; stima per 1: 0.0005 $." in stampato
 
 
@@ -237,7 +237,7 @@ async def test_una_voce_sola_al_singolare(db_session, voci_di_non_alimentari, du
 
     assert await main(["--dry-run"]) == 0
     assert capsys.readouterr().out.splitlines()[0] == (
-        "1 voce dei sostituti di un ingrediente non alimentare: le toglie il prossimo lancio "
+        "1 voce dei sostituti di un ingrediente non alimentare: la toglie il prossimo lancio "
         "(anche --solo-pulizia, senza l'AI)."
     )
     assert await main(["--solo-pulizia"]) == 0

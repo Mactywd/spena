@@ -93,11 +93,11 @@ async def _dry_run(session, limit: int | None) -> None:
     leftover = await non_food_substitutions(session)
     if leftover:
         subject = (
-            "1 voce dei sostituti di un ingrediente non alimentare"
+            "1 voce dei sostituti di un ingrediente non alimentare: la"
             if leftover == 1
-            else f"{leftover} voci dei sostituti di ingredienti non alimentari"
+            else f"{leftover} voci dei sostituti di ingredienti non alimentari: le"
         )
-        print(f"{subject}: le toglie il prossimo lancio (anche {FLAG_ONLY_CLEANUP}, senza l'AI).")
+        print(f"{subject} toglie il prossimo lancio (anche {FLAG_ONLY_CLEANUP}, senza l'AI).")
     voices = await pending_voices(session)
     if not voices:
         print("nessuna voce in attesa.")
@@ -108,11 +108,13 @@ async def _dry_run(session, limit: int | None) -> None:
         f"{len(voices) - savory} nei dolci."
     )
     asked = voices[:limit] if limit is not None else voices
-    print(f"ne chiederei {len(asked)}, dalle più usate:")
+    order = "la più usata" if len(asked) == 1 else "dalle più usate"
+    print(f"ne chiederei {len(asked)}, {order}:")
     for voice in asked[:SHOWN]:
         print(f"- {voice.name} ({voice.context.value}, {_recipes(voice.recipes)})")
     if len(asked) > SHOWN:
-        print(f"… e altre {len(asked) - SHOWN}.")
+        others = len(asked) - SHOWN
+        print("… e un'altra." if others == 1 else f"… e altre {others}.")
     calls, average = await measured_cost(session)
     if average is None:
         print(f"nessun costo misurato ancora: lancia con {FLAG_LIMIT} 20 per misurarlo.")
@@ -161,9 +163,12 @@ async def main(argv: list[str]) -> int:
             "«Nessun suggerimento ancora» e la strada a mano."
         )
     saved = "1 voce salvata" if esito.stored == 1 else f"{esito.stored} voci salvate"
+    rejected = (
+        "1 risposta scartata" if esito.rejected == 1 else f"{esito.rejected} risposte scartate"
+    )
     print(
         f"{saved} ({esito.substitutes} con sostituti, {esito.omit} da omettere, "
-        f"{esito.irreplaceable} insostituibili), {esito.rejected} risposte scartate."
+        f"{esito.irreplaceable} insostituibili), {rejected}."
     )
     if esito.calls:
         spent = "costo non dichiarato" if esito.cost_usd is None else f"{esito.cost_usd:.5f} $"

@@ -270,6 +270,50 @@ async def test_un_secondo_messaggio_mentre_risponde_e_409(chat, frittata, db_ses
     assert risposta.json() == {"code": "claude_busy", "detail": BUSY_NOTICE}
 
 
+async def test_due_primi_messaggi_insieme_il_secondo_e_409(chat, frittata, db_session, monkeypatch):
+    """La conversazione nasce col primo messaggio: due primi messaggi nello stesso istante
+    ne creavano due, e il secondo era un 500 sul vincolo invece del solito «sta rispondendo»."""
+    from app.api import meal_chat as rotta
+
+    await get_or_create_dish_conversation(db_session, frittata.id)
+    await db_session.commit()
+
+    async def non_ancora(session, meal_id):
+        return None  # letta prima che l'altro messaggio la salvasse
+
+    monkeypatch.setattr(rotta, "dish_conversation", non_ancora)
+    risposta = await scrivi(chat, frittata, "Seconda")
+    assert risposta.status_code == 409
+    assert risposta.json() == {"code": "claude_busy", "detail": BUSY_NOTICE}
+
+
+async def test_un_riprova_che_trova_un_giro_appena_partito_resta_da_riprovare(
+    chat, frittata, db_session, registry, monkeypatch
+):
+    """Il messaggio del «Riprova» ha già preso quello che il giro fallito aveva prodotto:
+    cancellarlo lo staccherebbe dalla chat. Resta, fallito, con «Riprova»."""
+    from app.services.chat_turns import TurnBusy
+
+    conversation = await get_or_create_dish_conversation(db_session, frittata.id)
+    fallito = ConversationMessage(
+        conversation_id=conversation.id, role="user", text="Prima", status="failed",
+        created_at=datetime.now(UTC),
+    )
+    db_session.add(fallito)
+    await db_session.commit()
+
+    def gia_partito(*args, **kwargs):
+        raise TurnBusy
+
+    monkeypatch.setattr(registry, "start", gia_partito)
+    risposta = await scrivi(chat, frittata, "Prima", retry_of=str(fallito.id))
+    assert risposta.status_code == 409
+    messaggi = (await chat.client.get(url(frittata))).json()["messages"]
+    assert [(m["text"], m["status"], m["notice"]) for m in messaggi] == [
+        ("Prima", "failed", BUSY_NOTICE)
+    ]
+
+
 async def test_la_chat_dice_se_l_ultima_risposta_si_continua(chat, frittata):
     chat.fake = FakeClaude(
         [Say("Ho iniziato."), Fail(FailureKind.MAX_TURNS, input_tokens=1, output_tokens=1, cost_usd=0.1)]

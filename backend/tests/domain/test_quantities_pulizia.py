@@ -135,7 +135,13 @@ def test_merge_notes(notes, expected):
 
 
 def test_merge_notes_sta_nella_colonna():
-    assert len(merge_notes("a" * 200, "b" * 200)) == NOTE_MAX_CHARS
+    # si taglia fra una parola e l'altra, senza lasciare il separatore in fondo
+    assert merge_notes("a" * 200, "b" * 200) == "a" * 200
+    lunga = merge_notes("parola " * 60)
+    assert len(lunga) <= NOTE_MAX_CHARS
+    assert set(lunga.split()) == {"parola"}
+    # una parola sola più lunga della colonna non ha un punto dove fermarsi
+    assert merge_notes("a" * 400) == "a" * NOTE_MAX_CHARS
 
 
 def test_note_max_chars_e_la_colonna():

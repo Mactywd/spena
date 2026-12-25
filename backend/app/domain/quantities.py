@@ -303,14 +303,19 @@ def _shape(quantity: str | None, notes: list[str]) -> DoseShape:
 
 def merge_notes(*notes: str | None) -> str | None:
     """Più note sulla stessa riga diventano una: nell'ordine, senza ripetersi, con «; »
-    fra l'una e l'altra, dentro i caratteri della colonna. La prima resta davanti: chi
-    chiama ci mette la nota già scritta."""
+    fra l'una e l'altra, dentro i caratteri della colonna (si taglia fra una parola e
+    l'altra). La prima resta davanti: chi chiama ci mette la nota già scritta."""
     kept: list[str] = []
     for note in notes:
         cleaned = note.strip() if note else ""
         if cleaned and cleaned not in kept:
             kept.append(cleaned)
-    return "; ".join(kept)[:NOTE_MAX_CHARS] or None
+    merged = "; ".join(kept)
+    if len(merged) > NOTE_MAX_CHARS:
+        # il carattere in più dice se il taglio cade già a fine parola
+        whole_words, space, _ = merged[: NOTE_MAX_CHARS + 1].rpartition(" ")
+        merged = whole_words.rstrip(" ;") if space else merged[:NOTE_MAX_CHARS]
+    return merged or None
 
 
 def scale_quantity(value: Decimal, factor: Decimal) -> Decimal:

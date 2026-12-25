@@ -106,6 +106,11 @@ function EditForm({
       setRestoring(false);
       return;
     }
+    // il ripristino è già scritto, comunque vada il salvataggio: il ricettario e il pasto
+    // che la contengono si rileggono (il dettaglio no, il modulo lavora sulla sua copia)
+    void queryClient.invalidateQueries({ queryKey: ["recipes"] });
+    void queryClient.invalidateQueries({ queryKey: ["recipe-categories"] });
+    void queryClient.invalidateQueries({ queryKey: ["meals"] });
     try {
       // senza versione: la ricetta è quella che il modulo ha aperto, e il testo è di chi scrive
       const done = await updateRecipe(recipe.id, recipeBody(values));

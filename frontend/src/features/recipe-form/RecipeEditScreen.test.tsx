@@ -621,6 +621,22 @@ describe("la modifica di una ricetta (R10 §6.2)", () => {
       expect(screen.getByDisplayValue("Pasta al pomodoro fresco")).toBeInTheDocument();
     });
 
+    it("ripristinata ma la PUT fallisce: il ricettario e il pasto si rileggono lo stesso", async () => {
+      eliminata({ restoredPut: 500 });
+      let client: QueryClient | undefined;
+      renderEdit("/ricette/r1/modifica", (c) => {
+        client = c;
+        c.setQueryData(["recipes", "elenco"], []);
+        c.setQueryData(["meals", "settimana"], []);
+      });
+      await salvaScrivendo();
+      await userEvent.click(await screen.findByRole("button", { name: "Ripristina e salva la mia" }));
+
+      await screen.findByText(/Non sono riuscito a completare l'operazione/);
+      expect(client!.getQueryState(["recipes", "elenco"])!.isInvalidated).toBe(true);
+      expect(client!.getQueryState(["meals", "settimana"])!.isInvalidated).toBe(true);
+    });
+
     it("«Salva comunque la mia» su una ricetta intanto eliminata offre il ripristino", async () => {
       let puts = 0;
       stubFetch((_path, init) => {
