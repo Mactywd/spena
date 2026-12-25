@@ -18,7 +18,11 @@ pranzo fra 21, nel giorno di Roma), col piatto che comincia per «e2e-chat»:
 Si lancia dentro il container del backend, dove `./backend` è montato su `/app`:
 
     $E2E exec -T backend python tests/e2e_chat.py seed    # stampa {"meal_change", "meal_failed"}
+    $E2E exec -T backend python tests/e2e_chat.py write <id del pasto>
     $E2E exec -T backend python tests/e2e_chat.py clean
+
+`write` fa arrivare la ricetta di Claude (uova 2, spinaci 200 g) su un pasto che non ne ha,
+come la coda delle ricette mentre Mattia ne sta scrivendo una a mano.
 
 `clean` si può chiamare prima di seminare: toglie anche gli avanzi di un giro interrotto.
 Scrive e cancella nel database, quindi **si rifiuta di partire fuori dallo stack e2e**:
@@ -38,6 +42,7 @@ if os.environ.get("SPENA_E2E") != "1":
 
 import asyncio  # noqa: E402
 import json  # noqa: E402
+import uuid  # noqa: E402
 from datetime import UTC, datetime, timedelta  # noqa: E402
 
 from sqlalchemy import delete, select  # noqa: E402
@@ -55,6 +60,7 @@ from app.domain.meal_chat import FailureKind, failure_notice  # noqa: E402
 from app.domain.meals import MealSlot  # noqa: E402
 from app.domain.rules import IngredientRole, today_in_pantry  # noqa: E402
 from app.repositories.conversations import get_or_create_dish_conversation  # noqa: E402
+from app.repositories.meals import get_meal  # noqa: E402
 from app.services.meal_recipes import DraftLine, MealRecipeDraft, write_meal_recipe  # noqa: E402
 from app.services.meals import create_meal  # noqa: E402
 
@@ -165,6 +171,20 @@ async def seed() -> dict:
         return {"meal_change": str(meal_a.id), "meal_failed": str(meal_b.id)}
 
 
+async def write(meal_id: uuid.UUID) -> dict:
+    async with SessionLocal() as session:
+        meal = await get_meal(session, meal_id)
+        if meal is None:
+            raise SystemExit(f"nessun pasto {meal_id}")
+        lines = (
+            _line(await _ingredient(session, "uova"), "2"),
+            _line(await _ingredient(session, "spinaci"), "200 g"),
+        )
+        change = await write_meal_recipe(session, meal, _draft(lines, "ricetta scritta"))
+        await session.commit()
+        return {"recipe": str(change.recipe_id)}
+
+
 async def clean() -> dict:
     async with SessionLocal() as session:
         meals = await session.execute(delete(Meal).where(Meal.dish.like(f"{MARK}%")))
@@ -177,10 +197,12 @@ def main() -> None:
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     if command == "seed" and len(sys.argv) == 2:
         print(json.dumps(asyncio.run(seed())))
+    elif command == "write" and len(sys.argv) == 3:
+        print(json.dumps(asyncio.run(write(uuid.UUID(sys.argv[2])))))
     elif command == "clean" and len(sys.argv) == 2:
         print(json.dumps(asyncio.run(clean())))
     else:
-        raise SystemExit("uso: e2e_chat.py seed | clean")
+        raise SystemExit("uso: e2e_chat.py seed | write <id del pasto> | clean")
 
 
 if __name__ == "__main__":

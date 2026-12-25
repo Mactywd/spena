@@ -28,10 +28,10 @@ const COMPOSE_E2E = [
 
 type Seminato = { meal_change: string; meal_failed: string };
 
-function aiutanteChat(comando: "seed" | "clean"): string {
+function aiutanteChat(...comando: ["seed"] | ["clean"] | ["write", string]): string {
   const uscita = execFileSync(
     "docker",
-    [...COMPOSE_E2E, "exec", "-T", "backend", "python", "tests/e2e_chat.py", comando],
+    [...COMPOSE_E2E, "exec", "-T", "backend", "python", "tests/e2e_chat.py", ...comando],
     { cwd: RADICE, encoding: "utf8" }
   );
   return uscita.trim().split("\n").pop() ?? "";
@@ -123,6 +123,44 @@ test("un messaggio senza risposta offre Riprova", async ({ page }) => {
     await page.goto(`/pasti/${seminato.meal_failed}`);
     await expect(page.getByText(/^Claude non risponde: hai raggiunto il limite di frequenza della chiave API, riprova/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Riprova", exact: true })).toBeVisible();
+  } finally {
+    aiutanteChat("clean");
+  }
+});
+
+test("la ricetta a mano prende il posto di quella di Claude arrivata intanto, e «Annulla» la rimette", async ({
+  page,
+}) => {
+  const piatto = "e2e-chat Frittata a quattro mani";
+  aiutanteChat("clean");
+  const pasto = await page.request.post("/api/v1/meals", {
+    data: { day: giornoDiRoma(22), slot: "dinner", dish: piatto },
+  });
+  expect(pasto.ok()).toBe(true);
+  const pastoId = ((await pasto.json()) as { id: string }).id;
+  try {
+    await page.goto(`/pasti/${pastoId}/ricetta/nuova`);
+    await expect(page.getByLabel("Titolo")).toHaveValue(piatto);
+    await page.getByLabel("Aggiungi un ingrediente").fill("uova");
+    await page.getByRole("option", { name: /^uova/i }).first().click();
+    await page.getByLabel("Procedimento").fill("La mia: uova e basta.");
+
+    aiutanteChat("write", pastoId); // arriva mentre il modulo è aperto
+
+    await page.getByRole("button", { name: "Salva la ricetta" }).click();
+    await expect(page).toHaveURL(new RegExp(`/pasti/${pastoId}$`));
+    await expect(page.getByText("Salvata al posto di quella di Claude.")).toBeVisible();
+    await expect(page.getByText("La mia: uova e basta.")).toBeVisible();
+
+    // il pulsante dell'avviso: la chat sotto il piatto può averne un altro con lo stesso nome
+    await page
+      .getByRole("status")
+      .filter({ hasText: "Salvata al posto di quella di Claude." })
+      .getByRole("button", { name: "Annulla", exact: true })
+      .click();
+    await expect(page.getByText("Rimessa la ricetta di Claude.")).toBeVisible();
+    await expect(page.locator("li").filter({ hasText: "Spinaci" }).filter({ hasText: "200 g" })).toHaveCount(1);
+    await expect(page.getByText("La mia: uova e basta.")).toHaveCount(0);
   } finally {
     aiutanteChat("clean");
   }
